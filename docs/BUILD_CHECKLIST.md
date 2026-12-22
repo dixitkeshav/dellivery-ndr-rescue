@@ -103,7 +103,7 @@
 
 | 2026-12-22 | Pilot | Local extracted v1.1, 2000 unique AWBs, 300 replay checks passed | Codex | Original archive integrity unverified |
 | 2026-12-22 | Sandbox | live.py five distinct AWBs, each with two timeline events including original failure | Codex | REATTEMPT_SCHEDULED, RTO_CONFIRMED, PREPAID_PENDING, opted_out true, PIN 110016 |
-| 2026-12-22 | Desk | ui_check.py and six unittests | Codex | Local Chrome, simulated demo |
+| 2026-12-22 | Desk | ui_check.py and nine unittests | Codex | Local Chrome, simulated demo |
 
 ## Architecture decision
 See ../ARCHITECTURE.md. Standard library pilot replaces proposed framework stack. Open items retain original acceptance criteria even where partially implemented.

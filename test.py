@@ -59,3 +59,24 @@ class Tests(unittest.TestCase):
    assert not sleep.called
    r.page('limited')
    assert sleep.call_count==1
+ def test_pages(self):
+  from io import BytesIO
+  with patch.object(r.http,'urlopen',side_effect=[BytesIO(b'{"next_page":2}'),BytesIO(b'{"next_page":null}')]) as m:
+   n=r.page('p')['next_page']
+   assert r.page('p','open',n)['next_page'] is None
+   assert 'page=2&' in m.call_args.args[0].full_url
+ def test_stop_failure(self):
+  c=r.start(dict(awb='A',brand='B',reason_code='CUSTOMER_REFUSED',customer={},address={}),'sandbox')
+  with patch.object(r,'api',side_effect=TimeoutError()):
+   assert r.turn(c,'STOP')==[]
+   stored=next(x for x in r.allchats() if x['id']==c['id'])
+   assert stored['state']=='Stopped'
+   assert {'Intent','Attempt','Error','Review'} <= {x[1] for x in stored['events']}
+   assert r.turn(stored,'tomorrow afternoon')==[]
+ def test_openers(self):
+  for lang in ('en','hi','ta','hinglish'):
+   seen=set()
+   for reason in r.openers:
+    c=r.start(dict(awb='A',brand='B',reason_code=reason,customer=dict(preferred_language=lang),address={}),'sandbox')
+    seen.add(c['events'][1][-1])
+   assert len(seen)==5
