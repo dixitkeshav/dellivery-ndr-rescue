@@ -1,0 +1,24 @@
+# Dellivery Rescue
+A multilingual delivery recovery pilot with a simulated customer chat, a live desk and a sandbox TMS adapter. Python 3.13 standard library and SQLite, no package installation or dependency lock required.
+
+## Local demo
+Run from this directory.
+
+    OPS_TOKEN=demo python3 rescue.py
+
+Open http://127.0.0.1:8040 and sign in with demo. Choose a shipment and open Customer chat in another tab. Send “tomorrow morning”, then “yes”. Select an eligible date if tomorrow is Sunday. Inspect the timeline. Try takeover on another open shipment. The customer link grants access to that chat. Demo writes are simulated. Use a new DB path to reset the demo.
+
+## Sandbox
+Export environment variables from .env.example in the shell. Use a strong private OPS_TOKEN. Set TMS_KEY for a dedicated desk tenant. The worker reads open pages and records local openers. Set ENABLE_EVAL=1 to enable the two evaluation POST routes without a login. The evaluator provides its own Bearer key as tms_api_key and AWB to /api/eval/conversations, then text to /api/eval/conversations/{conversation_id}/messages. Keep evaluator tenants separate from desk tenants.
+
+    python3 -m unittest -v
+    python3 replay.py /path/to/sample_conversations.jsonl
+
+With a fresh local demo running, ui_check.py uses an existing Playwright and Chrome installation. live.py mutates five consecutive disposable sandbox shipments. Run a separate server with ENABLE_EVAL=1 PORT=8041 and pass a private key file path, starting suffix number and AWB prefix to live.py. Use fresh suffixes and a day when tomorrow is valid.
+
+## Evidence and boundaries
+Six offline tests passed. Chrome checked 390px customer chat and desk control. Replay matched 300/300 final outcome checks with a fixed Tuesday, mocked serviceability and simulated execution. This measures rules on known templates, excludes production accuracy, and does not score every intermediate response. Sandbox tests verified all five writes and repeated confirmations. See docs/BUILD_CHECKLIST.md.
+Desk metrics use recorded openers, verified resolutions including returns, verified retries and address changes divided by contacted, and median elapsed minutes. Pending payments are excluded from rescued. No actual payment or final delivery tracking.
+This is a local pilot. Do not expose the built-in server publicly. The private SQLite file contains plaintext keys, addresses and transcripts. Add encrypted secret storage, retention, HTTPS, authentication/rate controls, webhook verification and cross-channel suppression before production. Polling covers open NDRs. The queue is single tenant with one shared operator token. Evaluation chats are isolated from the desk. The global lock can stall during TMS backoff. Pending operations require review. The parser handles common templates and can miss free-form corrections, negation or mixed languages. City defaults to shipment city. No real WhatsApp, LLM, voice, brand administration or billing.
+## AI usage
+Codex inspected pilot fixtures, authored code, tests and documentation, and used Figma to lay out the queue. Runtime language processing is local pattern matching. No customer data is sent to an AI model by the application.
