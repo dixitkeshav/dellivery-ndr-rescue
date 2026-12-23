@@ -31,7 +31,11 @@ def application(e, start):
     path = e["PATH_INFO"]
     if e["REQUEST_METHOD"] in ("GET", "HEAD"):
         if path == "/health":
-            return send("200 OK", b'{"ok":true}')
+            ready = r.worker_check > 0 and time.monotonic() - r.worker_check < 180
+            return send(
+                "200 OK" if ready else "503 Service Unavailable",
+                json.dumps(dict(ok=ready, worker=ready)).encode(),
+            )
         return (
             send("200 OK", html, "text/html; charset=utf-8")
             if path == "/"

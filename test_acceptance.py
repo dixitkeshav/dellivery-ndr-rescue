@@ -304,3 +304,18 @@ class Acceptance(unittest.TestCase):
             r.turn(c, "9876543210")
             assert "Private Street" not in str(r.route("/list", {}, "admin"))
         assert not out.getvalue()
+
+    def test_remote_suppression(self):
+        c = self.fresh()
+        with patch.object(r, "api", return_value={"data": [dict(row, opted_out=True)]}):
+            r.sync([c], "open", 1)
+        assert r.load(c["id"])["state"] == "Stopped"
+        assert r.turn(c, "yes") == []
+
+    def test_worker_health(self):
+        for value, expected in [(0, False), (r.time.monotonic(), True)]:
+            with patch.object(r, "worker_check", value):
+                body = server.application(
+                    dict(PATH_INFO="/health", REQUEST_METHOD="GET"), lambda *args: None
+                )
+                assert json.loads(body[0])["worker"] == expected

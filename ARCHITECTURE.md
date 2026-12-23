@@ -1,4 +1,18 @@
-# Single instance pilot
-Browser or evaluator → Python HTTP routes → language rules → confirmation → SQLite intent → TMS → shipment verification → transcript.
-A polling thread shares the same process and rate budget. One writer at a time serializes transitions. SQLite stores conversation snapshots with event history and pending payloads. Keep the database on a private persistent volume. Sandbox Bearer keys stay server-side. The sandbox returned data, next_page and 2,000 tenant-specific AWBs. Shipment detail exposes next_attempt, address, payment_mode, opted_out, status and timeline. PIN lookup returns valid and serviceable. Forty pages require more than one minute at 30 requests/minute. Use direct AWB lookup for evaluation.
-Test contract and fault handling first, then language replay, live writes and desk flows. Local deterministic extraction avoids transmitting PII. Single-process locking trades throughput for simple ordering. Before scaling use transactional row locks, shared rate windows, managed credentials and a production HTTP gateway.
+# Rescue architecture
+```
+Customer capability link ─┐
+Operator token ───────────┼─ Waitress → route → policy → confirmed intent → TMS
+Eval conversation ID ─────┘                ↕                 ↓                ↓
+                                    encrypted snapshots ← timeline ← readback
+                                           ↑
+                       reminder, reconciliation and polling thread
+```
+## Operating model
+One instance serializes writes with a process lock. SQLite supports local testing. Render uses PostgreSQL over its internal network. The chats table maps random identifiers to Fernet-encrypted snapshots. A snapshot includes a tenant credential, AWB, brand, language, proposed action, state, timestamps, reminder state and ordered events. DATA_KEY is independent of the database. Replacing it without migrating the records makes the old rows unreadable. No credentials are needed by the browser except its operator token or customer capability. Public demo sessions generate separate visitor tokens. Do not share chat links outside the intended participant.
+
+## Write path
+An NDR opens a localized conversation. Recognition proposes allowlisted changes. Confirmation, serviceability, brand and IST scheduling rules precede a durable intent. Retries use the same deterministic key. Shipment detail verifies the actual change. A definitive rejection is distinct from an unknown result. Pending actions receive up to two delayed recovery cycles and allow manual retry. STOP persists local suppression before the remote write and retries unverified opt-outs. The operator can suspend automated replies. A silent conversation gets one reminder then handoff.
+The desk cycles open and closed pages when TMS_KEY is set. The optional webhook consumes a normalized AWB hint with X-Webhook-Token and refetches the canonical record. Sandbox delivery of authenticated callbacks is unverified. Polling remains the fallback. Evaluation uses the caller's key for direct lookup and never joins the operator queue.
+
+## Boundaries
+The public deployment exposes isolated simulations and real evaluator-key writes. A private live desk needs TMS_KEY. Local rules avoid model logging and can miss novel language. One slow TMS call can delay other conversations. Snapshot scans and one lock are pilot trade-offs. Multiple replicas require shared throttling, row locking, uniqueness constraints and job leases. Production would also require per-person access management, retention, contact-wide consent and independent audit storage. No actual WhatsApp delivery or courier confirmation is implied.

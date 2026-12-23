@@ -9,6 +9,7 @@ from storage import save, allchats, load
 
 lock = threading.RLock()
 windows = defaultdict(list)
+worker_check = 0.0
 
 
 def event(c, kind, text):
@@ -17,7 +18,7 @@ def event(c, kind, text):
 
 def api(key: str, path: str, data=None, idem="") -> dict:
     for i in range(4):
-        w = windows[key]
+        w = windows[hashlib.sha256(key.encode()).digest()]
         w[:] = [x for x in w if time.monotonic() - x < 60]
         if len(w) >= 30:
             time.sleep(max(0, 60.1 + w.pop(0) - time.monotonic()))
@@ -450,7 +451,7 @@ def decide(c: Conversation, t: str) -> str | None:
 
 
 def turn(c: Conversation, t: str) -> list[dict]:
-    if c["state"] == "Stopped":
+    if c["state"] == "Stopped" or c.get("archived"):
         return []
     event(c, "Customer", t)
     try:
@@ -515,6 +516,12 @@ def sync(rows, status, n):
     for record in batch["data"]:
         awb = record["awb"]
         c = known.get(awb)
+        if record.get("opted_out"):
+            if c and c["state"] != "Stopped":
+                c.update(state="Stopped", action="opt-out")
+                event(c, "TMS", "Suppressed by remote opt-out")
+                save(c)
+            continue
         if status == "closed":
             if c and c["state"] in ("Waiting", "Confirming", "Human"):
                 c["state"] = "Closed"
@@ -561,6 +568,7 @@ def ingest(b, auth):
 
 
 def worker():
+    global worker_check
     status, n = "open", 1
     while True:
         try:
@@ -568,6 +576,7 @@ def worker():
                 rows = allchats()
                 for c in rows:
                     tick(c)
+                worker_check = time.monotonic()
                 if env("TMS_KEY"):
                     n = sync(rows, status, n)
                     if not n:
