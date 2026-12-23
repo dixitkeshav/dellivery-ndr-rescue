@@ -16,3 +16,4 @@ The desk cycles open and closed pages when TMS_KEY is set. The optional webhook 
 
 ## Boundaries
 The public deployment exposes isolated simulations and real evaluator-key writes. A private live desk needs TMS_KEY. Local rules avoid model logging and can miss novel language. One slow TMS call can delay other conversations. Snapshot scans and one lock are pilot trade-offs. Multiple replicas require shared throttling, row locking, uniqueness constraints and job leases. Production would also require per-person access management, retention, contact-wide consent and independent audit storage. No actual WhatsApp delivery or courier confirmation is implied.
+When a phone is available, a tenant-specific keyed contact identifier suppresses later outreach to the same Indian number. Records without a phone are protected at shipment scope.

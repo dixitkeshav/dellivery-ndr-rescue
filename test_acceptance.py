@@ -319,3 +319,24 @@ class Acceptance(unittest.TestCase):
                     dict(PATH_INFO="/health", REQUEST_METHOD="GET"), lambda *args: None
                 )
                 assert json.loads(body[0])["worker"] == expected
+
+    def test_contact_suppression(self):
+        record = dict(row, customer={"phone": "+91 98765 43210"})
+        first = r.start(record, "company")
+        sibling = r.start(dict(record, awb="A2"), "company")
+        with patch.object(
+            r, "api", side_effect=[{}, dict(status="NDR", opted_out=True)]
+        ) as m:
+            assert r.turn(first, "STOP") == []
+            muted = r.load(sibling["id"])
+            assert muted["state"] == "Stopped"
+            muted["events"][-1][0] -= 400
+            r.tick(muted)
+            assert m.call_count == 2
+        record.update(awb="A3", customer={"phone": "9876543210"})
+        third = r.start(record, "company")
+        assert third["state"] == "Stopped" and not any(
+            e[1] == "Rescue" for e in third["events"]
+        )
+        assert r.start(record, "another")["state"] == "Waiting"
+        assert "9876543210" not in str(storage.query("select * from suppression"))

@@ -71,3 +71,30 @@ if not url:
         save(json.loads(v))
     if legacy:
         db.execute("vacuum")
+
+query("create table if not exists suppression(contact text primary key)")
+
+
+def contact_id(tenant, phone):
+    import hmac, re
+
+    digits = re.sub(r"[^0-9]", "", str(phone or ""))
+    if len(digits) < 10:
+        return None
+    return hmac.digest(
+        secret.encode(), ("contact|" + tenant + "|" + digits[-10:]).encode(), "sha256"
+    ).hex()
+
+
+def blocked(contact):
+    return bool(
+        contact and query("select 1 from suppression where contact=?", (contact,))
+    )
+
+
+def suppress(contact):
+    if contact:
+        query(
+            "insert into suppression(contact) values(?) on conflict(contact) do nothing",
+            (contact,),
+        )

@@ -5,7 +5,7 @@ from collections import defaultdict
 
 os.umask(0o077)
 env = os.getenv
-from storage import save, allchats, load
+from storage import save, allchats, load, contact_id, blocked, suppress
 
 lock = threading.RLock()
 windows = defaultdict(list)
@@ -133,6 +133,14 @@ def start(r: NDR, key: str, scope="eval") -> Conversation:
     if c["lang"] not in langs:
         c["lang"] = langs[0]
     event(c, "System", reason + " " + c["ndr"] + " " + c["attempted"])
+    c["contact"] = contact_id(key, r["customer"].get("phone"))
+    if r.get("opted_out"):
+        suppress(c["contact"])
+    if r.get("opted_out") or blocked(c["contact"]):
+        c.update(state="Stopped", archived=True, action="suppressed")
+        event(c, "System", "No outreach • contact suppressed")
+        save(c)
+        return c
     intro = say(c, openers.get(reason, openers["CUSTOMER_NOT_REACHABLE"]))
     if reason not in ("CUSTOMER_REFUSED", "COD_NOT_READY"):
         intro += say(c, addr if reason == "ADDRESS_ISSUE" else ask)
@@ -249,8 +257,13 @@ def decide(c: Conversation, t: str) -> str | None:
     if has(
         r"^(?:please )?(stop(?! wasting)\b|unsubscribe|opt out)|do not (?:contact|message)|stop messaging|band karo|message mat|संदेश बंद|मैसेज बंद|संपर्क न करें|நிறுத்த|செய்தி அனுப்ப வேண்டாம்"
     ):
+        suppress(c.get("contact"))
         c["proposal"] = ["opt-out", {}]
         execute(c)
+        if c.get("contact"):
+            for sibling in allchats():
+                if sibling["id"] != c["id"]:
+                    apply_suppression(sibling)
         return
     if c["state"] in ("Human", "Closed", "Resolved", "Pending", "Failed"):
         return
@@ -451,6 +464,7 @@ def decide(c: Conversation, t: str) -> str | None:
 
 
 def turn(c: Conversation, t: str) -> list[dict]:
+    apply_suppression(c)
     if c["state"] == "Stopped" or c.get("archived"):
         return []
     event(c, "Customer", t)
@@ -467,10 +481,20 @@ def turn(c: Conversation, t: str) -> list[dict]:
     return [{"text": s}] if s and c["state"] != "Stopped" else []
 
 
+def apply_suppression(c):
+    if c["state"] not in ("Stopped", "Closed", "Resolved") and blocked(
+        c.get("contact")
+    ):
+        c.update(state="Stopped", action="suppressed")
+        event(c, "System", "Contact opted out on another shipment")
+        save(c)
+
+
 def tick(c):
+    apply_suppression(c)
     if (
         c["state"] == "Stopped"
-        and not c.get("action") == "opt-out"
+        and c.get("action") not in ("opt-out", "suppressed")
         and time.time() - c["events"][-1][0] > 300
     ):
         execute(c)
@@ -517,6 +541,7 @@ def sync(rows, status, n):
         awb = record["awb"]
         c = known.get(awb)
         if record.get("opted_out"):
+            suppress(contact_id(key, record["customer"].get("phone")))
             if c and c["state"] != "Stopped":
                 c.update(state="Stopped", action="opt-out")
                 event(c, "TMS", "Suppressed by remote opt-out")
@@ -611,7 +636,9 @@ def route(path, b, auth, session=""):
         if not c:
             r = Client(k, api).lookup(a)
             s = Client(k, api).shipment(a)
-            if s["opted_out"] or s["status"] != "NDR":
+            if s["opted_out"]:
+                r["opted_out"] = True
+            if s["status"] != "NDR" and not s["opted_out"]:
                 raise ValueError
             c = start(r, k)
         return dict(
@@ -693,6 +720,7 @@ def route(path, b, auth, session=""):
             for x in rows
         ]
     c = next(x for x in rows if x["id"] == b["id"])
+    apply_suppression(c)
     if path == "/toggle" and c["state"] in ("Human", "Waiting", "Confirming", "Failed"):
         c["state"] = "Waiting" if c["state"] == "Human" else "Human"
         event(c, "System", "Operator → " + c["state"])
