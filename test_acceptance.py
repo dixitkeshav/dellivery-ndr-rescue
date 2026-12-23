@@ -1,6 +1,7 @@
 import os
 
 os.environ["DB"] = ":memory:"
+os.environ.pop("DATABASE_URL", None)
 import io, unittest, threading, subprocess, sys, tempfile, json
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
@@ -249,3 +250,57 @@ class Acceptance(unittest.TestCase):
             out = server.application(env, lambda status, h: statuses.append(status))
             assert b"9876543210" not in out[0]
         assert statuses[0].startswith("403") and statuses[-1].startswith("429")
+
+    def test_visitors(self):
+        with patch.dict(os.environ, {"PUBLIC_DEMO": "1", "TMS_KEY": ""}):
+            a, b = [r.route("/list", {}, "demo", x * 48) for x in "ab"]
+            assert len(a) == len(b) == 5 and a[0]["id"] != b[0]["id"]
+            with self.assertRaises(StopIteration):
+                r.route("/detail", a[0], "demo", "b" * 48)
+            with self.assertRaises(PermissionError):
+                r.route("/list", {}, "demo")
+            assert r.route("/chat", a[0], "")[0][1] == "Rescue"
+
+    def test_rehearsal(self):
+        c = self.fresh()
+        r.turn(c, "tomorrow morning")
+        r.turn(c, "evening instead")
+        assert c["proposal"][1]["slot"] == "evening"
+        assert c["proposal"][1]["date"] == "2026-12-24"
+        with patch.object(r, "api", side_effect=TimeoutError()):
+            r.turn(c, "yes")
+        c["events"][-1][0] -= 121
+        with patch.object(
+            r,
+            "api",
+            side_effect=[
+                {},
+                dict(
+                    status="REATTEMPT_SCHEDULED",
+                    next_attempt=dict(date="2026-12-24", slot="evening"),
+                ),
+            ],
+        ):
+            r.tick(c)
+        assert r.load(c["id"])["state"] == "Resolved"
+
+    def test_sunday(self):
+        with patch.object(r, "today", return_value=date(2026, 12, 26)):
+            c = self.fresh()
+            r.turn(c, "tomorrow morning")
+            assert "proposal" not in c
+            r.turn(c, "day after tomorrow evening")
+            assert c["proposal"][1]["date"] == "2026-12-28"
+
+    def test_log_privacy(self):
+        import contextlib
+
+        out = io.StringIO()
+        with contextlib.redirect_stderr(out), contextlib.redirect_stdout(out):
+            c = self.fresh()
+            with patch.object(r, "api", return_value=dict(serviceable=True)) as api:
+                r.turn(c, "Flat 1, Private Street, near ABC, PIN 110016")
+                assert api.call_args.args == ("desk", "pincodes/110016")
+            r.turn(c, "9876543210")
+            assert "Private Street" not in str(r.route("/list", {}, "admin"))
+        assert not out.getvalue()

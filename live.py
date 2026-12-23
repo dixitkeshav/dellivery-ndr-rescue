@@ -2,6 +2,7 @@ import json, urllib.request as u, sys
 import os
 
 os.environ["DB"] = ":memory:"
+os.environ.pop("DATABASE_URL", None)
 import rescue as r
 
 key = open(sys.argv[1]).read().strip()

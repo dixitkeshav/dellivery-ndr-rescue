@@ -64,6 +64,7 @@ def application(e, start):
                 e.get(
                     "HTTP_X_WEBHOOK_TOKEN" if path == "/webhook" else "HTTP_X_OPS", ""
                 ),
+                e.get("HTTP_X_VISITOR", ""),
             )
         return send("200 OK", json.dumps(result).encode())
     except PermissionError:

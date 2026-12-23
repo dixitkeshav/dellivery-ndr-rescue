@@ -41,7 +41,7 @@ def api(key: str, path: str, data=None, idem="") -> dict:
                 time.sleep(float(e.headers.get("Retry-After", 60)))
             elif e.code < 500:
                 raise
-        except OSError:
+        except (OSError, json.JSONDecodeError):
             pass
         if data is not None:
             raise TimeoutError()
@@ -124,6 +124,8 @@ def start(r: NDR, key: str, scope="eval") -> Conversation:
     )
     if c["lang"] not in ("en", "hi", "hinglish", "ta"):
         c["lang"] = "en"
+    if key == "demo" and r.get("visitor"):
+        c["visitor"] = r["visitor"]
     c["ndr"] = r.get("ndr_id", "")
     c["attempted"] = r.get("attempted_at", "")
     langs = policy(c).get("languages", ["en", "hi", "ta", "hinglish"])
@@ -389,6 +391,12 @@ def decide(c: Conversation, t: str) -> str | None:
             ),
             None,
         )
+        if slot and not iso and offset is None and c.get("scheduled_date"):
+            iso = [c["scheduled_date"]]
+        if not slot and (offset is not None or iso):
+            c["scheduled_date"] = (
+                iso[0] if iso else str(today() + timedelta(days=offset))
+            )
         if not slot or (offset is None and not iso):
             return say(c, ask)
         try:
@@ -410,6 +418,7 @@ def decide(c: Conversation, t: str) -> str | None:
                     if valid(today() + timedelta(days=i))
                 )
             )
+        c["scheduled_date"] = str(day)
         a, d = "reattempt", dict(date=str(day), slot=slot, note="Customer confirmed")
         detail = (
             str(day)
@@ -464,6 +473,17 @@ def tick(c):
         and time.time() - c["events"][-1][0] > 300
     ):
         execute(c)
+        return
+    if (
+        c["state"] == "Pending"
+        and time.time() - c["events"][-1][0] > 120
+        and c.get("rechecks", 0) < 2
+    ):
+        c["rechecks"] = c.get("rechecks", 0) + 1
+        reply = execute(c)
+        if reply:
+            event(c, "Rescue", reply)
+        save(c)
         return
     if c["state"] != "Waiting" or any(e[1] == "Customer" for e in c["events"]):
         return
@@ -557,7 +577,7 @@ def worker():
         time.sleep(5)
 
 
-def route(path, b, auth):
+def route(path, b, auth, session=""):
     if path == "/webhook":
         return ingest(b, auth)
     base = "/api/eval/conversations"
@@ -602,20 +622,32 @@ def route(path, b, auth):
         if c["scope"] != "eval":
             raise KeyError
         return dict(messages=turn(c, msg()))
-    rows = [
-        x
-        for x in allchats()
-        if x["scope"] == "desk" and x["key"] == env("TMS_KEY", "demo")
-    ]
     if path == "/chat":
-        c = next(x for x in rows if x["id"] == b["id"])
+        c = load(b["id"])
+        if c["scope"] != "desk" or c["key"] != (env("TMS_KEY") or "demo"):
+            raise KeyError
         if b.get("text"):
             turn(c, msg())
         return [e for e in c["events"] if e[1] in ("Customer", "Rescue", "Desk")]
-    if not auth or not secrets.compare_digest(auth, env("OPS_TOKEN", "")):
-        if not env("TMS_KEY") and env("PUBLIC_DEMO") == "1" and auth == "demo":
-            pass
-        else:
+    demo = not env("TMS_KEY") and env("PUBLIC_DEMO") == "1" and auth == "demo"
+    if demo:
+        if not re.fullmatch("[a-f0-9]{48}", session):
+            raise PermissionError
+        scope = hashlib.sha256(session.encode()).hexdigest()
+        rows = [
+            c for c in allchats() if c.get("visitor") == scope and c["key"] == "demo"
+        ]
+        if not rows and path == "/list":
+            rows = bootstrap(scope)
+    else:
+        rows = [
+            x
+            for x in allchats()
+            if x["scope"] == "desk"
+            and x["key"] == (env("TMS_KEY") or "demo")
+            and not x.get("visitor")
+        ]
+        if not auth or not secrets.compare_digest(auth, env("OPS_TOKEN", "")):
             brand = next(
                 (
                     name
@@ -627,6 +659,8 @@ def route(path, b, auth):
             if not brand:
                 raise PermissionError
             rows = [x for x in rows if x["brand"] == brand]
+    if path not in ("/list", "/detail", "/toggle", "/reply", "/retry"):
+        raise KeyError
     if path == "/list":
         return [
             {
@@ -670,23 +704,31 @@ def route(path, b, auth):
     return c["events"]
 
 
-def bootstrap():
-    if not env("TMS_KEY"):
-        for i, reason in enumerate(openers):
-            if not any(
-                c["key"] == "demo" and c["reason"] == reason for c in allchats()
-            ):
-                start(
-                    dict(
-                        awb="DEMO1000" + str(i),
-                        brand=["Wakefit", "Plum", "boAt", "Snitch", "Bewakoof"][i],
-                        reason_code=reason,
-                        address=dict(city="Delhi"),
-                        customer={},
-                    ),
-                    "demo",
-                    "desk",
-                )
+def bootstrap(visitor=None):
+    if env("TMS_KEY") or (env("PUBLIC_DEMO") == "1" and not visitor):
+        return []
+    rows = []
+    existing = [] if visitor else allchats()
+    for i, reason in enumerate(openers):
+        if any(
+            c["key"] == "demo" and not c.get("visitor") and c["reason"] == reason
+            for c in existing
+        ):
+            continue
+        c = start(
+            dict(
+                awb="DEMO1000" + str(i),
+                brand=["Wakefit", "Plum", "boAt", "Snitch", "Bewakoof"][i],
+                reason_code=reason,
+                address=dict(city="Delhi"),
+                customer={},
+                visitor=visitor,
+            ),
+            "demo",
+            "desk",
+        )
+        rows.append(c)
+    return rows
 
 
 if __name__ == "__main__":

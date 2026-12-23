@@ -1,6 +1,7 @@
 import os, sys, json, collections
 
 os.environ["DB"] = ":memory:"
+os.environ.pop("DATABASE_URL", None)
 import rescue as r
 from datetime import date
 

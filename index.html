@@ -7,8 +7,9 @@
 <script>
 const $=id=>document.getElementById(id),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 let token=sessionStorage.ops||'',chat=location.hash.slice(1),selected='',rows=[],timeline=false,busy=false
+if(!sessionStorage.visitor)sessionStorage.visitor=Array.from(crypto.getRandomValues(new Uint8Array(24)),v=>v.toString(16).padStart(2,'0')).join('')
 async function api(path,data={}){
- let res=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Ops':chat?'':token},body:JSON.stringify(data)})
+ let res=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Ops':chat?'':token,'X-Visitor':chat?'':sessionStorage.visitor},body:JSON.stringify(data)})
  if(!res.ok)throw Error(res.status===403?'Check your operator token':'Request failed. Please retry.')
  return res.json()
 }

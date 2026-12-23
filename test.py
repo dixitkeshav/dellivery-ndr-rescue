@@ -1,6 +1,7 @@
 import os
 
 os.environ["DB"] = ":memory:"
+os.environ.pop("DATABASE_URL", None)
 import unittest, rescue as r
 from unittest.mock import patch
 
