@@ -1,17 +1,12 @@
-import os,json,sqlite3,time,threading,secrets,hashlib,random,re,urllib.request as http
+import os,json,time,threading,secrets,hashlib,random,re,urllib.request as http
 from datetime import datetime,timedelta,date,timezone
-from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from tms import Client,NDR,Conversation
 from collections import defaultdict
 os.umask(0o077)
 env=os.getenv
-db=sqlite3.connect(env('DB','rescue.db'),check_same_thread=False)
-db.execute('create table if not exists chats(id text primary key, body text)')
+from storage import save,allchats,load
 lock=threading.RLock()
 windows=defaultdict(list)
-def save(c):
- with db: db.execute('replace into chats values (?,?)',(c['id'],json.dumps(c)))
-def allchats():
- return [json.loads(x[0]) for x in db.execute('select body from chats')]
 def event(c,kind,text):
  c['events'].append([int(time.time()),kind,text])
 def api(key:str,path:str,data=None,idem='')->dict:
@@ -43,7 +38,7 @@ openers={
 'ADDRESS_ISSUE':'We couldn’t locate your address. |पता नहीं मिला। |Pata nahi mila. |முகவரி கிடைக்கவில்லை. ',
 'CUSTOMER_REFUSED':'Delivery was declined. Do you still want the order?|डिलीवरी मना हुई। क्या ऑर्डर चाहिए?|Delivery mana hui. Order chahiye?|டெலிவரி மறுக்கப்பட்டது. ஆர்டர் வேண்டுமா?',
 'COD_NOT_READY':'Cash wasn’t available. Pay online or try later?|नकद नहीं था। ऑनलाइन भुगतान या बाद में डिलीवरी?|Cash nahi tha. Online payment ya baad mein delivery?|பணம் இல்லை. ஆன்லைன் கட்டணமா அல்லது பிறகு டெலிவரியா?'}
-def start(r,key,scope='eval'):
+def start(r:NDR,key:str,scope="eval")->Conversation:
  reason=r['reason_code']
  c=dict(id=secrets.token_urlsafe(24),key=key,scope=scope,awb=r['awb'],brand=r['brand'],reason=reason,city=r['address'].get('city',''),lang=r['customer'].get('preferred_language') or 'en',state='Waiting',events=[],created=int(time.time()),mode=r.get('payment_mode','COD'))
  if c['lang'] not in ('en','hi','hinglish','ta'): c['lang']='en'
@@ -88,7 +83,7 @@ def execute(c):
  event(c,'Review','Write unverified')
  save(c)
  return say(c,'Update unverified. The desk needs to check.|बदलाव की पुष्टि नहीं हुई। टीम जाँच करेगी।|Update confirm nahi hua. Team check karegi.|மாற்றம் உறுதியாகவில்லை. குழு சரிபார்க்க வேண்டும்.')
-def decide(c,t):
+def decide(c:Conversation,t:str)->str|None:
  l=t.lower().strip(' .!,।')
  def has(p):return re.search(p,l)
  if has('[ऀ-ॿ]'):c['lang']='hi'
@@ -147,7 +142,7 @@ def decide(c,t):
   detail=str(day)+' '+say(c,dict(morning='morning|सुबह|subah|காலை',afternoon='afternoon|दोपहर|dopahar|மதியம்',evening='evening|शाम|shaam|மாலை')[slot])
  c.update(state='Confirming',proposal=[a,d])
  return detail+' — '+say(c,'Confirm with Yes?|हाँ लिखकर पुष्टि करें।|Haan likhkar confirm karein.|ஆம் என உறுதி செய்யவும்.')
-def turn(c,t):
+def turn(c:Conversation,t:str)->list[dict]:
  if c['state']=='Stopped':return []
  event(c,'Customer',t)
  try:s=decide(c,t)
@@ -187,11 +182,11 @@ def route(path,b,auth):
  if path.startswith(base) and env('ENABLE_EVAL')!='1':raise KeyError
  if path==base:
   k,a=b['tms_api_key'],b['awb']
-  if not re.fullmatch('[A-Za-z0-9_-]{1,64}',a) or not re.fullmatch('[!-~]{1,512}',k):raise ValueError
+  if k in ('demo',env('TMS_KEY')) or not re.fullmatch('[A-Za-z0-9_-]{1,64}',a) or not re.fullmatch('[!-~]{1,512}',k):raise ValueError
   c=next((x for x in allchats() if x['scope']=='eval' and x['awb']==a and x['key']==k),None)
   if not c:
-   r=next(x for x in api(k,'ndr?awb='+a)['data'] if x['awb']==a)
-   s=api(k,'shipments/'+a)
+   r=Client(k,api).lookup(a)
+   s=Client(k,api).shipment(a)
    if s['opted_out'] or s['status']!='NDR':raise ValueError
    c=start(r,k)
   return dict(conversation_id=c['id'],messages=[] if c['state']=='Stopped' else [dict(text=c['events'][1][2])])
@@ -201,14 +196,20 @@ def route(path,b,auth):
   return t
  m=re.fullmatch(base+'/([A-Za-z0-9_-]+)/messages',path)
  if m:
-  c=next(x for x in allchats() if x['id']==m[1] and x['scope']=='eval')
+  c=load(m[1])
+  if c['scope']!='eval':raise KeyError
   return dict(messages=turn(c,msg()))
  rows=[x for x in allchats() if x['scope']=='desk' and x['key']==env('TMS_KEY','demo')]
  if path=='/chat':
   c=next(x for x in rows if x['id']==b['id'])
   if b.get('text'):turn(c,msg())
   return [e for e in c['events'] if e[1] in ('Customer','Rescue','Desk')]
- if not auth or not secrets.compare_digest(auth,env('OPS_TOKEN','')):raise PermissionError
+ if not auth or not secrets.compare_digest(auth,env('OPS_TOKEN','')):
+  if not env('TMS_KEY') and env('PUBLIC_DEMO')=='1' and auth=='demo':pass
+  else:
+   brand=next((name for name,token in json.loads(env('BRAND_TOKENS','{}')).items() if token and secrets.compare_digest(auth,token)),None)
+   if not brand:raise PermissionError
+   rows=[x for x in rows if x['brand']==brand]
  if path=='/list':return [{k:v for k,v in x.items() if k not in ('key','draft','proposal','events')} for x in rows]
  c=next(x for x in rows if x['id']==b['id'])
  if path=='/toggle' and c['state'] in ('Human','Waiting','Confirming'):
@@ -218,32 +219,12 @@ def route(path,b,auth):
  if path=='/retry' and c['state']=='Pending':execute(c)
  save(c)
  return c['events']
-class Handler(BaseHTTPRequestHandler):
- def log_message(self,*args):pass
- def do_GET(self):
-  self.send_response(200)
-  self.send_header('Content-Type','text/html; charset=utf-8')
-  self.end_headers()
-  self.wfile.write(open('index.html','rb').read())
- def do_POST(self):
-  try:
-   if self.headers.get_content_type()!='application/json':raise ValueError
-   n=int(self.headers['Content-Length'])
-   if not 0<n<=8192:raise ValueError
-   b=json.loads(self.rfile.read(n))
-   with lock:result=route(self.path,b,self.headers.get('X-Ops',''))
-   self.send_response(200)
-   self.send_header('Content-Type','application/json')
-   self.send_header('Cache-Control','no-store')
-   self.end_headers()
-   self.wfile.write(json.dumps(result).encode())
-  except PermissionError:self.send_error(403)
-  except OSError:self.send_error(503)
-  except Exception:self.send_error(400)
-if __name__=='__main__':
+def bootstrap():
  if not env('TMS_KEY'):
   for i,reason in enumerate(openers):
    if not any(c['key']=='demo' and c['reason']==reason for c in allchats()):
     start(dict(awb='DEMO1000'+str(i),brand=['Wakefit','Plum','boAt','Snitch','Bewakoof'][i],reason_code=reason,address=dict(city='Delhi'),customer={}),'demo','desk')
- threading.Thread(target=worker,daemon=True).start()
- ThreadingHTTPServer((env('HOST','127.0.0.1'),int(env('PORT','8040'))),Handler).serve_forever()
+
+if __name__=='__main__':
+ from server import run
+ run()

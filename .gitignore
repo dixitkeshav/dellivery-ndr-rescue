@@ -2,3 +2,4 @@
 !.env.example
 *.db*
 __pycache__/
+*.key

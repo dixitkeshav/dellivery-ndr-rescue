@@ -1,5 +1,5 @@
 # Dellivery Rescue
-A multilingual delivery recovery pilot with a simulated customer chat, a live desk and a sandbox TMS adapter. Python 3.13 standard library and SQLite, no package installation or dependency lock required.
+A multilingual delivery recovery pilot with a simulated customer chat, a live desk and a sandbox TMS adapter. Python 3.13, Waitress and encrypted SQLite or PostgreSQL. Install pinned dependencies with `python3 -m pip install -r requirements.txt`.
 
 ## Local demo
 Run from this directory.
@@ -19,6 +19,6 @@ With a fresh local demo running, ui_check.py uses an existing Playwright and Chr
 ## Evidence and boundaries
 Nine offline tests passed. Chrome checked 390px customer chat and desk control. Replay matched 300/300 final outcome checks with a fixed Tuesday, mocked serviceability and simulated execution. This measures rules on known templates, excludes production accuracy, and does not score every intermediate response. Sandbox tests verified all five writes and repeated confirmations. See docs/BUILD_CHECKLIST.md.
 Desk metrics use recorded openers, verified resolutions including returns, verified retries and address changes divided by contacted, and median elapsed minutes. Pending payments are excluded from rescued. No actual payment or final delivery tracking.
-This is a local pilot. Do not expose the built-in server publicly. The private SQLite file contains plaintext keys, addresses and transcripts. Add encrypted secret storage, retention, HTTPS, authentication/rate controls, webhook verification and cross-channel suppression before production. Polling covers open NDRs. The queue is single tenant with one shared operator token. Evaluation chats are isolated from the desk. The global lock can stall during TMS backoff. Pending operations require review. The parser handles common templates and can miss free-form corrections, negation or mixed languages. City defaults to shipment city. No real WhatsApp, LLM, voice, brand administration or billing.
+This is a local pilot. Do not expose the built-in server publicly. Keep DATA_KEY private and separate from database backups. Local runs generate a companion key file. Add retention, stronger identity controls and cross-channel suppression before production. Polling covers open NDRs. The queue is single tenant with one shared operator token. Evaluation chats are isolated from the desk. The global lock can stall during TMS backoff. Pending operations require review. The parser handles common templates and can miss free-form corrections, negation or mixed languages. City defaults to shipment city. No real WhatsApp, LLM, voice, brand administration or billing.
 ## AI usage
 Codex inspected pilot fixtures, authored code, tests and documentation, and used Figma to lay out the queue. Runtime language processing is local pattern matching. No customer data is sent to an AI model by the application.

@@ -1,5 +1,4 @@
-import os,json,urllib.request as u,sys
-from datetime import timedelta
+import json,urllib.request as u,sys
 import rescue as r
 key=open(sys.argv[1]).read().strip()
 def post(path,b):
