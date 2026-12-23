@@ -34,23 +34,25 @@ async function refresh(){
  rows=await api('list')
  if(!$('rows')){
  sessionStorage.ops=token
- $('app').innerHTML='<div class=bar><h1>Shipment queue</h1><button style="margin-left:auto" id=logout>Sign out</button></div><div class=stats id=stats></div><div class=grid><article><div class=bar><input id=search placeholder="Search AWB" aria-label="Search AWB">'+filters.map(k=>'<select aria-label="'+k+'" id='+k+'><option value="">All '+k+'</option></select>').join('')+'<input aria-label="Contact date UTC" id=day type=date></div><div id=rows></div></article><aside id=detail>Select a shipment</aside></div>'
+ $('app').innerHTML='<div class=bar><h1>Shipment queue</h1><button style="margin-left:auto" id=logout>Sign out</button></div><div class=stats id=stats></div><details style="margin-bottom:18px"><summary>Metric definitions and estimated cost</summary><p>Contacted counts recorded openers. Resolved counts confirmed changes, including returns. Rescued counts reattempts and address fixes divided by contacted. Median time runs from opener to verified change.</p><p id=cost></p></details><div class=grid><article><div class=bar><input id=search placeholder="Search AWB" aria-label="Search AWB">'+filters.map(k=>'<select aria-label="'+k+'" id='+k+'><option value="">All '+({state:'statuses',reason:'reasons',lang:'languages',brand:'brands'}[k])+'</option></select>').join('')+'<input aria-label="Contact date UTC" id=day type=date></div><div id=rows></div></article><aside id=detail>Select a shipment</aside></div>'
  $('logout').onclick=()=>{sessionStorage.clear();location.reload()}
  $('rows').onclick=e=>{let b=e.target.closest('button');if(b){selected=b.dataset.id;timeline=false;refresh();$('detail').scrollIntoView({block:'nearest'})}}
  $('app').oninput=draw
  }
  for(let k of filters)for(let v of new Set(rows.map(r=>r[k])))if(!Array.from($(k).options).some(o=>o.value===v))$(k).add(new Option(v,v))
- let resolved=rows.filter(r=>r.state==='Resolved'),times=resolved.map(r=>r.done-r.created).sort((a,b)=>a-b),n=times.length
- $('stats').innerHTML=['Contacted','Resolved','Rescued','Median resolution'].map((s,i)=>'<div class=stat><small>'+s+'</small><b class="'+(i===2?'mint':'')+'">'+[rows.length,n,(100*resolved.filter(r=>!['rto','payment-mode'].includes(r.action)).length/(rows.length||1)).toFixed(1)+'%',n?Math.round((times[Math.floor(n/2)]+times[Math.floor((n-1)/2)])/120)+' min':'—'][i]+'</b></div>').join('')
+ let contacted=rows.filter(r=>!r.archived),resolved=contacted.filter(r=>r.state==='Resolved'),times=resolved.map(r=>r.done-r.created).sort((a,b)=>a-b),n=times.length
+ $('stats').innerHTML=['Contacted','Resolved','Rescued','Median resolution'].map((s,i)=>'<div class=stat><small>'+s+'</small><b class="'+(i===2?'mint':'')+'">'+[contacted.length,n,(100*resolved.filter(r=>!['rto','payment-mode'].includes(r.action)).length/(contacted.length||1)).toFixed(1)+'%',n?Math.round((times[Math.floor(n/2)]+times[Math.floor((n-1)/2)])/120)+' min':'—'][i]+'</b></div>').join('')
+ let rescued=resolved.filter(r=>!['rto','payment-mode'].includes(r.action)).length
+ $('cost').textContent='Estimated cost per rescue · '+(rescued?'₹'+(contacted.length*0.5/rescued).toFixed(2):'No rescues yet')+' assuming ₹0.50 per contacted shipment. Excludes staff and hosting. Delivery still needs courier verification.'
  selected=selected||rows[0]?.id;draw()
- $('notice').textContent=rows[0]?.awb.startsWith('DEMO')?'Simulation · local only':'● Updated '+new Date().toLocaleTimeString()
+ $('notice').textContent=rows[0]?.awb.startsWith('DEMO')?'Simulation · use fictional details':'● Updated '+new Date().toLocaleTimeString()
  let r=rows.find(r=>r.id===selected)
  if(!r)return
  let id=r.id,d=$('detail'),events=await api('detail',{id})
  if(selected!==id)return
  if(d.dataset.view!==id+r.state+timeline){
  d.dataset.view=id+r.state+timeline
- d.innerHTML='<strong>'+esc(r.brand)+'</strong> / '+esc(r.awb)+'<p class=bar><button id=tab>'+ (timeline?'View conversation':'View timeline')+'</button><a target=_blank rel=noopener href="#'+id+'">Customer chat ↗</a></p><div id=feed></div>'+(r.state==='Human'?composer+'<br>':'')+(['Human','Waiting','Confirming','Pending'].includes(r.state)?'<button class=primary id=control>'+(r.state==='Pending'?'Retry pending write':r.state==='Human'?'Return to agent':'Take over conversation')+'</button>':r.state)
+ d.innerHTML='<strong>'+esc(r.brand)+'</strong> / '+esc(r.awb)+'<p class=bar><button id=tab>'+ (timeline?'View conversation':'View timeline')+'</button><a target=_blank rel=noopener href="#'+id+'">Customer chat ↗</a></p><div id=feed></div>'+(r.state==='Human'?composer+'<br>':'')+(['Human','Waiting','Confirming','Pending','Failed'].includes(r.state)?'<button class=primary id=control>'+(r.state==='Pending'?'Retry pending write':r.state==='Human'?'Return to agent':'Take over conversation')+'</button>':r.state)
  $('tab').onclick=()=>{timeline=!timeline;refresh()}
  if($('control'))$('control').onclick=async()=>{await api(r.state==='Pending'?'retry':'toggle',{id});refresh()}
  if($('compose'))bind('reply',id)
@@ -58,7 +60,7 @@ async function refresh(){
  feed(events)
  }catch(e){$('notice').textContent=e.message}finally{busy=false}
 }
-if(chat){$('mode').textContent='Delivery support';$('app').innerHTML='<aside class=phone><strong>Dellivery</strong> · Delivery support<div id=feed></div>'+composer+'</aside>';bind('chat',chat);refresh()}
-else{$('app').innerHTML='<article class=login><h1>Operations desk</h1><form id=login><input type=password id=pass placeholder="Operator token" required><button class=primary>Sign in</button></form></article>';$('login').onsubmit=e=>{e.preventDefault();token=$('pass').value;refresh()};if(token)refresh()}
+if(chat){$('mode').textContent='Delivery support';$('app').innerHTML='<aside class=phone><strong>Dellivery</strong> · Delivery support · Use fictional data in demo<div id=feed></div>'+composer+'</aside>';bind('chat',chat);refresh()}
+else{$('app').innerHTML='<article class=login><h1>Operations desk</h1><p>Use <strong>demo</strong> for simulated shipments. Enter fictional data only.</p><form id=login><input type=password id=pass placeholder="Operator token" required><button class=primary>Sign in</button></form></article>';$('login').onsubmit=e=>{e.preventDefault();token=$('pass').value;refresh()};if(token)refresh()}
 setInterval(()=>{if(chat||$('rows'))refresh()},4000)
 </script></html>
