@@ -6,9 +6,17 @@ A multilingual delivery recovery pilot with a simulated customer chat, a live de
 ## Local demo
 Run from this directory.
 
-    OPS_TOKEN=demo python3 rescue.py
+    OPS_TOKEN=demo PUBLIC_DEMO=1 python3 server.py
 
-Open http://127.0.0.1:8040 and sign in with demo. Choose a shipment and open Customer chat in another tab. Send “tomorrow morning”, then “yes”. Select an eligible date if tomorrow is Sunday. Inspect the timeline. Try takeover on another open shipment. The customer link grants access to that chat. Demo writes are simulated. Use a new DB path to reset the demo.
+Open http://127.0.0.1:8040 and choose Conversations, then Customer chat. The demo signs in automatically. Use the workspace menu to switch accounts. Send “tomorrow morning”, then “yes”. Select an eligible date if tomorrow is Sunday. Inspect the timeline. Try takeover on another open shipment. The customer link grants access to that chat. Demo writes are simulated. Use a new DB path to reset the demo.
+
+## Frontend
+The [Figma workspace](https://www.figma.com/design/V2Z3I2OmENdxzYGjiShNsA?node-id=2-2) contains editable reference frames. Run `python3 ui/build.py` after changing the modules in ui/. Commit the generated index.html. Restart the server to load the new build. The app uses hash links because the backend serves HTML at the root. Existing customer links still work.
+
+- Five interactive demo orders run through the existing server. A separate 45-row fictional history provides read-only examples. Hide it in Settings for metrics based only on the five interactive orders.
+- Guided demo shows five step-through simulations. Brand preferences are local previews. No merchant policy changes are sent. Shipment fields absent from the API are shown as unavailable.
+- For tests, start an isolated demo with `DB=:memory: PUBLIC_DEMO=1 OPS_TOKEN=demo python3 server.py`. Run `python3 browser_test.py` and `python3 ui_check.py` with Chrome and Playwright available. Both use fresh browser sessions. Set DEMO_URL to test another demo deployment.
+- The redesign used UI UX Pro Max and [Unslop by Damir Sokolovsky](https://heydamir.design/unslop) for design review, plus Figma for editable layouts. Lucide SVG licensing is included in ui/LICENSE-lucide.
 
 ## Sandbox
 Export environment variables from .env.example in the shell. Use a strong private OPS_TOKEN. Set TMS_KEY for a dedicated desk tenant. The worker reads open pages and records local openers. Set ENABLE_EVAL=1 to enable the two evaluation POST routes without a login. The evaluator provides its own Bearer key as tms_api_key and AWB to /api/eval/conversations, then text to /api/eval/conversations/{conversation_id}/messages. Keep evaluator tenants separate from desk tenants.

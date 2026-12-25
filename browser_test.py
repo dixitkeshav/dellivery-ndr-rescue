@@ -1,64 +1,146 @@
-"""Run against a clean demo deployment, never a real desk."""
+"""Exercise only the isolated public demo with a fresh visitor."""
 
 import os
 from playwright.sync_api import sync_playwright
 
+url = os.environ.get("DEMO_URL", "http://127.0.0.1:8040").rstrip("/")
 with sync_playwright() as p:
     browser = p.chromium.launch(
         channel="chrome", args=["--disable-background-networking"]
     )
-    t = browser.new_page()
-    t.set_default_timeout(15000)
-    t.goto(os.environ["DEMO_URL"], timeout=90000)
+    t = browser.new_page(viewport={"width": 1440, "height": 960})
+    t.set_default_timeout(7000)
     errors = []
     t.on("pageerror", lambda e: errors.append(str(e)))
-    t.fill("#pass", "demo")
-    t.click("#login button")
-    t.wait_for_selector(".row")
-    print("queue", t.locator(".row").count(), flush=True)
-    assert t.locator(".row").count() >= 5
-    for f in ["brand", "state", "reason", "lang"]:
-        v = t.locator("#" + f + " option").nth(1).get_attribute("value")
-        t.select_option("#" + f, v)
-        assert t.locator(".row").count() > 0
-        if f == "brand":
-            assert t.locator(".row").count() == 1
-        t.select_option("#" + f, "")
-    t.fill("#day", "2001-01-01")
-    assert t.locator(".row").count() == 0
-    t.fill("#day", "")
-    t.fill("#search", "DEMO10000")
-    assert t.locator(".row").count() == 1
-    t.click(".row")
-    t.wait_for_selector("#control")
-    link = t.locator("a").get_attribute("href")
-    c = browser.new_page(viewport={"width": 390, "height": 830})
-    c.goto(os.environ["DEMO_URL"] + link)
+    t.goto(url, timeout=90000)
+    t.wait_for_selector(".kpi", timeout=60000)
+    assert t.locator(".kpi").count() == 6
+
+    def click(key, value=None):
+        t.click(
+            '[data-act="'
+            + key
+            + '"]'
+            + ("" if value is None else '[data-val="' + value + '"]')
+        )
+
+    def navigate(route, sel="h1"):
+        t.evaluate('v=>location.hash="/"+v', route)
+        t.wait_for_timeout(250)
+        t.wait_for_selector(sel)
+
+    click("period", "7D")
+    assert t.locator(".plot button").count() == 7
+    click("series", "Rate")
+    click("date")
+    t.click('dialog [data-val="90D"]')
+    assert t.locator(".plot button").count() == 15
+    click("alerts")
+    t.keyboard.press("Escape")
+    t.keyboard.press("Control+k")
+    t.fill("#global", "DEMO10000")
+    t.click('#results a[href="#/shipments/DEMO10000"]')
+    t.wait_for_selector(".trace")
+    navigate("shipments", "table")
+    click("next")
+    click("prev")
+    click("sort", "brand")
+    click("columns")
+    t.uncheck("[data-column=owner]")
+    click("close")
+    assert not t.locator('th:has-text("Owner")').count()
+    click("filter")
+    t.select_option("[name=brand]", label="Plum")
+    t.click("#filters button")
+    assert t.locator("tbody tr").count() > 0 and "Wakefit" not in t.inner_text("tbody")
+    click("clear")
+    t.fill("#filter", "DEMO10000")
+    assert t.locator("tbody tr").count() == 1
+    t.check("#bulk")
+    with t.expect_download() as download:
+        click("export")
+    assert "DEMO10000" in download.value.path().read_text()
+    t.click("tbody .icon")
+    t.click('dialog a[href^="#/conversations/"]')
+    t.wait_for_selector("#feed")
+    c = browser.new_page(viewport={"width": 390, "height": 844})
+    c.on("pageerror", lambda e: errors.append(str(e)))
+    c.goto(t.locator("a[target=_blank]").evaluate("a=>a.href"))
+    c.set_default_timeout(7000)
+    c.wait_for_selector(".message")
 
     def send(text):
         c.fill("#message", text)
-        c.click("button")
+        c.click("#compose button")
         c.wait_for_selector("text=" + text)
 
-    send("Tomorrow morning")
-    c.wait_for_selector("text=Confirm with Yes?")
-    send("Tomorrow evening")
+    send("Today morning")
+    if c.locator("text=Confirm with Yes").count() == 0:
+        send("Tomorrow morning")
+    c.wait_for_selector("text=Confirm with Yes")
+    send("Evening instead")
     c.wait_for_selector("text=evening — Confirm")
     send("Yes, correct")
     c.wait_for_selector("text=Demo only")
-    t.wait_for_selector(".row .Resolved")
-    assert t.locator(".stat b").nth(1).inner_text() == "1"
-    assert t.locator(".stat b").nth(2).inner_text() == "20.0%"
-    t.click("summary")
-    assert "₹2.50" in t.inner_text("#cost")
-    t.click("#tab")
-    t.wait_for_selector(".log")
-    assert "Confirmed by customer" in t.inner_text("#feed")
+    t.wait_for_selector(".tag:has-text('Resolved')", timeout=12000)
     assert c.evaluate("document.body.scrollWidth<=390")
-    t.set_viewport_size({"width": 390, "height": 830})
-    assert t.evaluate("document.body.scrollWidth<=390")
+    print(
+        "KPI, date range, chart, keyboard search, queue, CSV, correction and chat passed",
+        flush=True,
+    )
+    for route in [
+        "overview",
+        "shipments",
+        "shipments/DEMO10000",
+        "conversations",
+        "agent-activity",
+        "agent-activity/sample0",
+        "analytics",
+        "brands",
+        "brands/Plum",
+        "settings",
+        "demo",
+    ]:
+        for width in [390, 1280]:
+            t.set_viewport_size({"width": width, "height": 870})
+            navigate(route)
+            assert t.evaluate("document.body.scrollWidth<=innerWidth"), (
+                route,
+                width,
+                t.evaluate("document.body.scrollWidth"),
+            )
+    for scenario in t.locator("#scenario option").all_text_contents():
+        t.select_option("#scenario", label=scenario)
+        for _ in range(3):
+            if t.inner_text("[data-act=step]") == "Replay":
+                break
+            click("step")
+        assert t.inner_text("[data-act=step]") == "Replay"
+        click("reset")
+    navigate("brands/Plum")
+    t.select_option("[name=tone]", "Formal")
+    t.click("#brandForm button")
+    t.reload()
+    t.wait_for_selector("#preview")
+    assert "Please confirm" in t.inner_text("#preview")
+    navigate("settings")
+    t.select_option("[name=theme]", "Light")
+    t.uncheck("[name=history]")
+    t.click("#settingsForm button")
+    t.wait_for_selector("html.light")
+    navigate("overview", ".kpi")
+    assert t.locator(".kpi strong").all_inner_texts()[1:4] == ["5", "1", "20%"]
+    navigate("analytics")
+    assert "₹2.5" in t.inner_text("main")
+    t.click("button[data-act=collapse]")
+    click("profile")
+    click("logout")
+    t.wait_for_selector("#login")
+    t.fill("#pass", "demo")
+    t.click("#login button.primary")
+    t.wait_for_selector(".kpi")
     assert not errors, errors
     print(
-        "Verified search, filters, correction, timeline, KPIs, INR estimate, mobile widths"
+        "11 operator routes, mobile, demo scenarios, theme, settings and reauthentication passed"
     )
     browser.close()
