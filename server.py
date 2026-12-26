@@ -1,6 +1,7 @@
 import json, os, time, threading, logging
 import workspace
 import voice
+import neon_check
 from pathlib import Path
 from waitress import serve
 import rescue as r
@@ -76,6 +77,7 @@ def application(e, start):
 
 def run():
     r.bootstrap()
+    threading.Thread(target=neon_check.startup, daemon=True).start()
     if os.getenv("EXOTEL_CONFIG"):
         threading.Thread(target=voice.startup, daemon=True).start()
     threading.Thread(target=r.poller, daemon=True).start()
