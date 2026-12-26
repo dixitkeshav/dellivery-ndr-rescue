@@ -573,8 +573,8 @@ def tick(c):
         return
     if (
         c["state"] == "Pending"
-        and time.time() - c["events"][-1][0] > 120
-        and c.get("rechecks", 0) < 2
+        and storage.due(c) is not None
+        and time.time() >= storage.due(c)
     ):
         c["rechecks"] = c.get("rechecks", 0) + 1
         reply = execute(c)
@@ -676,6 +676,7 @@ def ingest(b, auth):
 
 def poller():
     status, n = "open", 1
+    neon = ".neon.tech" in (storage.url or "")
     while True:
         try:
             if not env("TMS_KEY") and env("SANDBOX_FEED") == "1":
@@ -692,23 +693,28 @@ def poller():
                     storage.configure("feed-key", key)
                 os.environ["TMS_KEY"] = key
             if env("TMS_KEY"):
-                n = sync([], status, n)
-                storage.configure("last-feed", int(time.time()))
-                if not n:
-                    status, n = ("open" if status == "closed" else "closed"), 1
+                if neon:
+                    status, n = storage.setting("poll-position", ["open", 1])
+                # Group reads into one active window. Resume pagination after sleep.
+                for _ in range(6 if neon else 1):
+                    n = sync([], status, n)
+                    storage.configure("last-feed", int(time.time()))
+                    if not n:
+                        status, n = ("open" if status == "closed" else "closed"), 1
+                    if neon:
+                        storage.configure("poll-position", [status, n])
+                    if (status, n) == ("open", 1):
+                        break
         except Exception:
             print("Feed cycle failed")
-        time.sleep(8)
+        time.sleep(1800 if neon else 8)
 
 
 def worker():
     global worker_check
     while True:
         try:
-            for (cid,) in storage.query(
-                "select jobs.id from jobs join chats using(id) where due<=? order by due limit 100",
-                (int(time.time()),),
-            ):
+            for (cid,) in storage.ready_jobs(int(time.time())):
                 guard = ws.keyed(cid)
                 if guard.acquire(False):
                     try:
@@ -716,7 +722,7 @@ def worker():
                         if c["state"] in ("Pending", "Stopped"):
                             if time.time() - c["events"][-1][0] > 120 and (
                                 c["state"] == "Pending"
-                                and c.get("rechecks", 0) < 2
+                                and c.get("rechecks", 0) < len(storage.recheck_delays)
                                 or c["state"] == "Stopped"
                                 and c.get("action") not in ("opt-out", "suppressed")
                             ):

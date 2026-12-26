@@ -1,6 +1,7 @@
 """One process and one serialized writer. Encrypted records, opaque lookup IDs."""
 
-import threading
+import threading, time
+from contextlib import contextmanager
 import base64, hashlib, json, os, secrets, sqlite3
 from pathlib import Path
 from cryptography.fernet import Fernet
@@ -33,8 +34,29 @@ else:
 mutex = threading.RLock()
 
 
+last_use = time.monotonic()
+next_job = 0
+recheck_delays = (121, 300, 900, 3600)
+
+
+@contextmanager
+def transaction():
+    """Reconnect before idle Neon sessions are reused. Never replay uncertain writes."""
+    global db, last_use
+    with mutex:
+        if url and (db.closed or time.monotonic() - last_use >= 240):
+            replacement = psycopg2.connect(url, connect_timeout=10)
+            db.close()
+            db = replacement
+        try:
+            with db:
+                yield
+        finally:
+            last_use = time.monotonic()
+
+
 def query(sql, args=()):
-    with mutex, db:
+    with transaction():
         cur = db.cursor()
         cur.execute(sql.replace("?", "%s") if url else sql, args)
         return cur.fetchall() if cur.description else []
@@ -86,8 +108,9 @@ def due(c):
         return c.get("reminded", c["created"]) + int(
             os.getenv("REMINDER_SECONDS", "600")
         )
-    if c["state"] == "Pending" and c.get("rechecks", 0) < 2:
-        return c["events"][-1][0] + 121
+    attempt = c.get("rechecks", 0)
+    if c["state"] == "Pending" and attempt < len(recheck_delays):
+        return c["events"][-1][0] + recheck_delays[attempt]
     if c["state"] == "Stopped" and c.get("action") not in ("opt-out", "suppressed"):
         return c["events"][-1][0] + 301
 
@@ -120,8 +143,25 @@ def related(where, args=()):
     ]
 
 
+def ready_jobs(now):
+    # One process owns all writes. Rebuild the deadline from durable jobs on boot.
+    global next_job
+    with mutex:
+        if now < next_job:
+            return []
+        rows = query(
+            "select jobs.id from jobs join chats using(id) where due<=? order by due limit 100",
+            (now,),
+        )
+        if not rows:
+            deadline = query("select min(due) from jobs")[0][0]
+            next_job = deadline if deadline is not None else float("inf")
+        return rows
+
+
 def save(c):
-    with mutex, db:
+    global next_job
+    with transaction():
         cur = db.cursor()
 
         def write(sql, params):
@@ -131,6 +171,7 @@ def save(c):
         if when is None:
             write("delete from jobs where id=?", (c["id"],))
         else:
+            next_job = min(next_job, when)
             write(
                 "insert into jobs(id,due) values(?,?) on conflict(id) do update set due=excluded.due",
                 (c["id"], when),
