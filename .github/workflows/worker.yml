@@ -3,15 +3,16 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '17,47 * * * *'
-permissions: {}
+permissions:
+  contents: read
 concurrency: rescue-worker-check
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Verify the due-job worker after startup
-        run: |
-          curl --fail --silent --show-error --max-time 100 --retry 2 --retry-all-errors --retry-delay 10 \
-            https://dellivery-rescue-ops-jajj.onrender.com/health |
-            python3 -c 'import json,sys; status=json.load(sys.stdin); sys.exit(0 if status.get("ok") is True and status.get("worker") is True else 1)'
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify worker and evaluation endpoint
+        run: python3 check_service.py

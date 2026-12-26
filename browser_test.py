@@ -89,8 +89,16 @@ with sync_playwright() as p:
     c.wait_for_selector("text=Confirm with Yes")
     send("Evening instead")
     c.wait_for_selector("text=evening — Confirm")
+    assert c.locator("#calendar").count() == 0
     send("Yes, correct")
-    c.wait_for_selector("text=Demo only")
+    c.wait_for_selector(".message:has-text('Demo only')")
+    with c.expect_download() as download:
+        c.click("#calendar")
+    body = download.value.path().read_bytes()
+    assert b"SUMMARY:Demo - Delivery retry - evening (IST)" in body
+    assert b"DTSTART;VALUE=DATE:" in body and b"CLASS:PRIVATE" in body
+    assert body.endswith(b"END:VCALENDAR\r\n") and b"DLV" not in body
+    print("Mobile calendar after confirmation passed")
     t.wait_for_selector(".tag:has-text('Resolved')", timeout=12000)
     assert c.evaluate("document.body.scrollWidth<=390")
     print(

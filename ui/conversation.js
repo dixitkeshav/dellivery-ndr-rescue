@@ -15,17 +15,23 @@ function customer(){
  $('root').innerHTML='<div class="chat column"><header class="flex">'+logo+'<div><b>Dellivery Support</b><br><small id="chatName">Shipment assistance</small></div></header><div class="scroll pad" id="feed" aria-live="polite"></div><footer class="stack"><div id="suggest" class="flex wrap"></div>'+composer()+'<small>Send STOP to opt out. Never share a password or payment code.</small></footer></div>'
 }
 async function readChat(){
- const id=param,log=await api('chat',{id})
- if(view!=='chat'||id!==param||JSON.stringify(log)===JSON.stringify(chatEvents))return
- chatEvents=log
+ const id=param,receipt=await api('chat',{id,view:'receipt'}),log=receipt.messages
+ if(view!=='chat'||id!==param||JSON.stringify(receipt)===JSON.stringify(chatEvents))return
+ chatEvents=receipt
  $('feed').innerHTML=bubbles(log,true)
  $('chatName').textContent=(log[0]?.[2]?.split(' · ')[0]||'Order')+' · Shipment assistance'
- if(/^stop$/i.test(log.at(-1)?.[2]?.trim())||sessionStorage.getItem('muted:'+id)){
+ if(receipt.stopped||/^stop$/i.test(log.at(-1)?.[2]?.trim())||sessionStorage.getItem('muted:'+id)){
  $('compose').style.display='none';$('suggest').textContent='You opted out of messages.';return
  }
  const tail=log.at(-1),confirmed=/Confirm with|पुष्टि करें|confirm karein|உறுதி செய்யவும்/.test(tail?.[2])
  let hints=confirmed?[/[ऀ-ॿ]/.test(tail[2])?'हाँ':/[஀-௿]/.test(tail[2])?'ஆம்':/karein/.test(tail[2])?'Haan':'Yes','No']:log.length===1?['Today evening','Pay online','Human agent']:[]
  $('suggest').innerHTML=hints.map(s=>btn('suggest',s,'','',s)).join('')
+ if(receipt.booking){
+ const b=receipt.booking
+ const day=new Date(b.day+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})
+ $('suggest').innerHTML='<div class="grow"><b>'+esc(day+' · '+b.slot)+'</b><small style="display:block">'+(b.demo?'Demo only':'Confirmed retry')+' · India time</small></div><button type="button" id="calendar">Add to calendar</button>'
+ $('calendar').onclick=()=>saveCalendar(b)
+ }
  $('feed').scrollTop=$('feed').scrollHeight
 }
 async function sendMessage(text){
@@ -37,4 +43,16 @@ async function sendMessage(text){
  else {cache[id]=await api('reply',{id,text});await render()}
  input.value=''
  }finally{sending=false;input.disabled=false;input.placeholder='Write a message…';$('message')?.focus()}
+}
+
+function saveCalendar(b){
+ const day=b.day.replaceAll('-','')
+ const stamp=new Date(b.stamp*1000).toISOString().slice(0,19).replace(/[-:]/g,'')+'Z'
+ const summary=(b.demo?'Demo - ':'')+'Delivery retry - '+b.slot+' (IST)'
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Dellivery Rescue//Retry//EN','BEGIN:VEVENT','UID:'+b.uid+'@rescue.invalid','DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+day,'SUMMARY:'+summary,'CLASS:PRIVATE','TRANSP:TRANSPARENT','END:VEVENT','END:VCALENDAR','']
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/calendar;charset=utf-8'}))
+ a.download='delivery-retry.ics'
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }

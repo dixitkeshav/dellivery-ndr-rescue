@@ -361,3 +361,28 @@ class Review(unittest.TestCase):
 
         with patch.object(r, "api", side_effect=remote), ThreadPoolExecutor(12) as pool:
             assert len(set(pool.map(play, range(48)))) == 48
+
+
+class Receipt(unittest.TestCase):
+    def test_only_verified_retry(self):
+        c = dict(
+            id="fixture",
+            key="private",
+            state="Resolved",
+            action="reattempt",
+            done=123,
+            proposal=[
+                "reattempt",
+                dict(date="2026-12-28", slot="morning", note="private"),
+            ],
+            events=[[1, "Attempt", "reattempt"]],
+        )
+        self.assertNotIn("booking", r.chat_receipt(c, []))
+        c["events"].append([2, "Verified", "reattempt"])
+        receipt = r.chat_receipt(c, [])["booking"]
+        self.assertEqual(set(receipt), {"day", "slot", "uid", "stamp", "demo"})
+        self.assertFalse(receipt["demo"])
+        self.assertEqual(receipt["uid"], r.chat_receipt(c, [])["booking"]["uid"])
+        for state in ("Stopped", "Pending", "Failed", "Confirming"):
+            self.assertNotIn("booking", r.chat_receipt(dict(c, state=state), []))
+        self.assertNotIn("booking", r.chat_receipt(dict(c, action="address"), []))

@@ -790,6 +790,30 @@ def recover(cid):
         threading.Thread(target=run, daemon=True).start()
 
 
+def chat_receipt(c, log):
+    result = dict(messages=log, stopped=c["state"] == "Stopped")
+    if c["state"] != "Resolved" or c.get("action") != "reattempt":
+        return result
+    demo = c["key"] == "demo"
+    proof = "Simulation" if demo else "Verified"
+    if not any(k == proof and v == "reattempt" for _, k, v in c["events"]):
+        return result
+    action, details = c.get("proposal") or (None, {})
+    if action == "reattempt" and details.get("slot") in (
+        "morning",
+        "afternoon",
+        "evening",
+    ):
+        result["booking"] = dict(
+            day=details["date"],
+            slot=details["slot"],
+            demo=demo,
+            stamp=c["done"],
+            uid=storage.digest("calendar|" + c["id"])[:32],
+        )
+    return result
+
+
 def route(path, b, auth, session=""):
     if path == "/audit":
         if env("ENABLE_EVAL") != "1":
@@ -876,7 +900,10 @@ def route(path, b, auth, session=""):
             raise KeyError
         if b.get("text"):
             turn(c, msg())
-        return [e for e in c["events"] if e[1] in ("Customer", "Rescue", "Desk")]
+        log = [e for e in c["events"] if e[1] in ("Customer", "Rescue", "Desk")]
+        if b.get("view") == "receipt":
+            return chat_receipt(c, log)
+        return log
     demo = env("PUBLIC_DEMO") == "1" and auth == "demo"
     if demo:
         if not re.fullmatch("[a-f0-9]{48}", session):

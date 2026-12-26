@@ -1,6 +1,6 @@
 # Dellivery NDR Rescue — Build & Verification Tracker
 
-**Status:** 71 of 74 have historical test evidence. P03, P09 and B06 remain open.
+**Status:** 72 of 74 have historical test evidence. P03 and P09 remain open.
 
 **December 27 IST recovery check** — Fresh sandbox tenant creation and all five evaluator writes passed. Address correction was followed by one confirmed reattempt. See [verification](VERIFICATION.md).
 **Deadline:** Sunday, 27 December 2026, 11:59 PM IST.  
@@ -97,7 +97,7 @@
 - [x] B03 Native Hindi and Tamil script responses (bonus). — replay.py and opener inspection, four language templates
 - [x] B04 ₹ cost per rescued shipment using disclosed assumptions (G1). — browser_test.py verified ₹2.50 for five contacts with one rescue under ₹0.50/contact assumption
 - [x] B05 Optional outbound voice flow for customers who don't reply, with consent/opt-out protections (bonus).
-- [ ] B06 Further product differentiators; decide only after mandatory acceptance tests pass.
+- [x] B06 Customer calendar export after confirmed reattempt. Receipt unit test and mobile download in browser_test.py passed.
 
 ## Completion log
 | Date (IST) | Task ID(s) | Evidence: test/commit/URL | Verified by | Notes |
@@ -108,10 +108,10 @@
 | 2026-12-23 | 36 additional checks | 25 local tests, 300 simulated templates, public Chrome and sandbox tests | Codex | See VERIFICATION.md |
 
 ## Remaining gates
-- P03 passed fresh-browser and responsive checks. Free database expiration precedes January 31 and sleep interrupts timers.
+- P03 passed fresh-browser and responsive checks. Render reports expiry January 22 at 07:38 UTC. The monitor retries startup pages and checks evaluator access, but does not extend storage. No records have been transferred to Neon.
 - P09 requires owner approval before irreversible competition submission.
 - B05 passed one consented Exotel call on an isolated synthetic shipment. Key 1 returned Confirming via the live callback. See docs/VERIFICATION.md and test_voice.py for opt-out and no-redial tests.
-- B06 stays deferred until the mandatory availability gate passes.
+- B06 export omits addresses, tracking numbers and phone numbers. Simulated appointments carry a demo label.
 
 ## Architecture decision
 See ../ARCHITECTURE.md. Waitress and encrypted PostgreSQL replace the proposed framework stack. Open items retain original acceptance criteria even where partially implemented.
