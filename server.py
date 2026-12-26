@@ -1,5 +1,6 @@
 import json, os, time, threading, logging
 import workspace
+import voice
 from pathlib import Path
 from waitress import serve
 import rescue as r
@@ -75,6 +76,8 @@ def application(e, start):
 
 def run():
     r.bootstrap()
+    if os.getenv("EXOTEL_CONFIG"):
+        threading.Thread(target=voice.startup, daemon=True).start()
     threading.Thread(target=r.poller, daemon=True).start()
     threading.Thread(target=r.worker, daemon=True).start()
     serve(
