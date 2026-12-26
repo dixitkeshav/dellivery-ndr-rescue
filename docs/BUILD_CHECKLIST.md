@@ -1,6 +1,8 @@
 # Dellivery NDR Rescue — Build & Verification Tracker
 
-**Status:** 70 of 74 verified. Open items are P03, P09, B05 and B06.
+**Status:** 70 of 74 have historical test evidence. P03, P09, B05 and B06 remain open.
+
+**December 26 retest:** The sandbox returned 500 on address and reattempt writes. Past live successes below apply to the earlier build. Current live write acceptance is pending external recovery. See [retest results](VERIFICATION.md).
 **Deadline:** Sunday, 27 December 2026, 11:59 PM IST.  
 **Submission:** Public GitHub repository created after 21 Dec 2026 00:00, live working deployment, 3-line product explanation, confirmation of README.md and ARCHITECTURE.md.  
 **Rule:** Mark a task [x] only after testing or inspecting its actual deliverable. Record evidence (test, commit, URL, screenshot) beside completed items. A written plan is not implementation.

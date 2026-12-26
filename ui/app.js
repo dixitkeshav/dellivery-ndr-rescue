@@ -1,4 +1,5 @@
-const pageMap={overview:()=>overview(),analytics:()=>overview(true),brands:brandPage,settings,demo:guide,shipments:queue,'agent-activity':activityPage}
+let brandSettings=null,feedSnapshot=null
+const pageMap={evidence:evidencePage,overview:()=>overview(),analytics:()=>overview(true),brands:brandPage,settings,demo:guide,shipments:queue,'agent-activity':activityPage}
 function theme(){document.documentElement.classList.toggle('light',prefs.theme==='Light')}
 function go(s){$('popup').close();if(location.hash==='#/'+s)render();else location.hash='/'+s}
 function safe(f){return async e=>{try{await f(e)}catch(err){console.error(err);toast(err.message);if($('live'))$('live').textContent='Offline'}}}
@@ -18,6 +19,8 @@ async function render(){
  shell()
  const r=param?find(param):(view==='conversations'&&find(active))||rows.find(r=>!r.sample&&openCase(r))||rows[0]
  active=r?.id||''
+ if(view==='brands'&&param){const config=await api('brand',{brand:param});if(n!==epoch)return;brandSettings=config.tone?config:null}
+ if(view==='evidence'){feedSnapshot=await api('feed');if(n!==epoch)return}
  let html
  if(view==='conversations'||(param&&['shipments','agent-activity'].includes(view))){
  if(r&&!r.sample){cache[r.id]=await api('detail',{id:r.id});if(n!==epoch)return}
@@ -48,6 +51,7 @@ document.addEventListener('click',safe(async e=>{
  const k=b.dataset.act,v=b.dataset.val,r=find(v)
  switch(k){
  case 'close':$('popup').close();break
+ case 'samples':prefs.history=!prefs.history;put('prefs',prefs);await sync();await render();break
  case 'enter':await signIn('demo');break
  case 'collapse':document.body.classList.toggle(innerWidth<=960?'open':'compact');break
  case 'profile':profile();break
@@ -98,7 +102,13 @@ document.addEventListener('submit',safe(async e=>{
  if(t.id==='compose')await sendMessage($('message').value)
  if(t.id==='filters'){filters={...o,q:filters.q||''};pageNo=0;await render()}
  if(t.id==='settingsForm'){prefs={...o,alerts:f.has('alerts'),history:f.has('history')};put('prefs',prefs);await sync();await render();toast('Preferences saved')}
- if(t.id==='brandForm'){put('brand'+param,{...o,actions:f.getAll('actions')});toast('Saved as a local draft')}
+ if(t.id==='brandForm'){await api('brand-save',{brand:param,settings:JSON.stringify({...o,actions:f.getAll('actions')})});cache={};toast('Server policy saved')}
+ if(t.id==='auditForm'){
+ $('auditResult').textContent='Checking…'
+ try{const x=await api('audit',{id:o.id.trim()})
+ $('auditResult').innerHTML='<div class="stack">'+fields({Outcome:actions[x.outcome]||state(x.state),Language:langs[x.language]})+x.events.map(([at,k,v])=>'<div class="line">'+clock(at)+' · '+esc(v?eventLabel(k,v):k)+'</div>').join('')+'</div>'}
+ catch{$('auditResult').textContent='No accessible conversation. Check the ID.'}
+ }
 }))
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&$('page')){e.preventDefault();document.querySelector('[data-act=global]').click()}if(e.key==='Escape')document.body.classList.remove('open')})
 for(let event of ['mouseover','focusin'])document.addEventListener(event,e=>{

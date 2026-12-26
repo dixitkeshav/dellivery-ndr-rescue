@@ -1,12 +1,11 @@
 import json, os, time, threading, logging
-from collections import deque, defaultdict
+import workspace
 from pathlib import Path
 from waitress import serve
 import rescue as r
 
 logging.disable(logging.CRITICAL)
-limits = defaultdict(deque)
-gate = threading.Lock()
+
 html = Path("index.html").read_bytes()
 
 
@@ -49,19 +48,12 @@ def application(e, start):
         n = int(e.get("CONTENT_LENGTH") or 0)
         if not 0 < n <= 8192:
             raise ValueError
-        with gate:
-            now = time.monotonic()
-            ip = e.get("REMOTE_ADDR", "")
-            q = limits[ip]
-            while q and q[0] < now - 60:
-                q.popleft()
-            if len(q) >= 240:
-                return send("429 Too Many Requests")
-            q.append(now)
         b = json.loads(e["wsgi.input"].read(n))
         if not isinstance(b, dict) or any(not isinstance(v, str) for v in b.values()):
             raise ValueError
-        with r.lock:
+        if not workspace.limit(path, b, e):
+            return send("429 Too Many Requests")
+        with workspace.serialized(path, b, e.get("HTTP_X_VISITOR", "")):
             result = r.route(
                 path,
                 b,
@@ -83,12 +75,13 @@ def application(e, start):
 
 def run():
     r.bootstrap()
+    threading.Thread(target=r.poller, daemon=True).start()
     threading.Thread(target=r.worker, daemon=True).start()
     serve(
         application,
         host=os.getenv("HOST", "127.0.0.1"),
         port=int(os.getenv("PORT", "8040")),
-        threads=8,
+        threads=24,
         max_request_body_size=8192,
         clear_untrusted_proxy_headers=True,
     )

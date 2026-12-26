@@ -1,3 +1,33 @@
+# December 26 regression review
+
+**42 automated tests passed.** Run `python -m unittest -v` after installing requirements-dev.txt. The earlier December 23 results below describe an older deployment. They do not establish that the sandbox accepted writes on December 26.
+
+## Replay
+Run `python replay.py /path/to/sample_conversations.jsonl`. The date is fixed to December 22 and the courier API is simulated. These are known examples, not an independent estimate of customer accuracy.
+
+| Outcome | Passed | Cases |
+|---|---:|---:|
+| Reattempt | 97 | 97 |
+| Address | 55 | 55 |
+| Prepaid | 31 | 31 |
+| Return | 26 | 26 |
+| Silence | 21 | 21 |
+| Polite close | 20 | 20 |
+| Redirect | 18 | 18 |
+| No promises | 17 | 17 |
+| Opt-out | 15 | 15 |
+| **Total** | **300** | **300** |
+
+The old replay omitted city. This version checks street, landmark, city and PIN, then requires the shipment to stay open for scheduling. Most pilot chats omit city. The regression suite separately checks addresses that change city, City Mall as a landmark, PIN conflicts and multiple turns. The sample PIN-prefix list assists with pilot cities only. It is not a national postal directory.
+
+## Independent checks
+- test_review.py checks four languages, confirmations, partial dates, negation, false positives, opt-out and escalation. The simulator injected two lost responses. Four concurrent confirmations produced exactly one retry after a verified address change.
+- Forty-eight independent simulated sessions completed 288 API requests. A slow tenant did not block a second tenant. This does not override the sandbox's own 30 requests per minute per key.
+- An accelerated local worker imported 50 actual sandbox records. Each observed silent conversation received one opener and one reminder before handoff. The public feed excludes credentials, direct conversation links, customer text and full AWBs.
+- Browser tests cover the five-case default, optional history, GitHub link, policy persistence, filters, laptop table width, mobile chat, operator takeover and STOP.
+- On December 26 sandbox GET requests worked. POST tenant creation returned INTERNAL. Reattempt and address writes each received three HTTP 500 responses, with no corresponding shipment change on independent GET. The application retained Pending. Live mutation success remains unverified for this release.
+- STOP remains contact-wide per tenant. Reusing a sandbox phone after STOP can yield an empty opening. Use separate test identities for independent consent scenarios. Unverified delivery claims go to human review.
+
 # Acceptance record · 23 December 2026
 ## Pilot and TMS
 Downloaded the official 1.1 ZIP and compared every member byte-for-byte with the extracted pack. All five matched. Reviewed the README, client brief and kickoff. Parsed 2,000 distinct AWBs, NDR IDs and UTC timestamps with one top-level field set, two attempt numbers, ten brands, five reasons, one payment mode and no final status. The only null or blank values across the rows, customers, addresses and items were 613 preferred languages. See discovery for counts.

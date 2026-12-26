@@ -1,5 +1,6 @@
 import json, urllib.request as u, sys
 import os
+from datetime import timedelta
 
 os.environ["DB"] = ":memory:"
 os.environ.pop("DATABASE_URL", None)
@@ -24,11 +25,18 @@ def post(path, b):
 
 for i, (msg, action) in enumerate(
     [
-        ("kal subah", "reattempt"),
+        (
+            next(
+                str(r.today() + timedelta(days=i)) + " morning"
+                for i in (1, 2, 3)
+                if r.valid(r.today() + timedelta(days=i))
+            ),
+            "reattempt",
+        ),
         ("रद्द कीजिए", "rto"),
         ("ஆன்லைனில் செலுத்தலாமா?", "payment-mode"),
         ("STOP", "opt-out"),
-        ("Flat 302, Lane 3, near SBI ATM, pin 110016", "address"),
+        ("House 7, Hill Road, near City Mall, Pune, 411021", "address"),
     ],
     int(sys.argv[2]),
 ):
@@ -62,12 +70,35 @@ for i, (msg, action) in enumerate(
     assert len(s["timeline"]) == 2
     assert {
         "reattempt": s["status"] == "REATTEMPT_SCHEDULED",
-        "address": s["address"]["pincode"] == "110016",
+        "address": all(
+            s["address"].get(key) == v
+            for key, v in dict(
+                line1="House 7, Hill Road",
+                landmark="City Mall",
+                city="Pune",
+                pincode="411021",
+            ).items()
+        ),
         "rto": s["status"] == "RTO_CONFIRMED",
         "payment-mode": s["payment_mode"] == "PREPAID_PENDING",
         "opt-out": s["opted_out"],
     }[action]
-    if action == "opt-out":
+    if action == "address":
+        assert y["messages"]
+        chosen = next(
+            r.today() + timedelta(days=i)
+            for i in (1, 2, 3)
+            if r.valid(r.today() + timedelta(days=i))
+        )
+        for text in [chosen.strftime("%A") + " evening", "Yes please", "Yes"]:
+            post("/" + x["conversation_id"] + "/messages", dict(text=text))
+        detail = r.api(key, "shipments/" + a)
+        assert (
+            detail["next_attempt"] == {"date": str(chosen), "slot": "evening"}
+            and len(detail["timeline"]) == 3
+        )
+        print("Address followed by exactly one confirmed reattempt")
+    elif action == "opt-out":
         assert y == {"messages": []}
     else:
         assert y == {"messages": []}, y

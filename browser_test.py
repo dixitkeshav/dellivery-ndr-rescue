@@ -15,6 +15,7 @@ with sync_playwright() as p:
     t.goto(url, timeout=90000)
     t.wait_for_selector(".kpi", timeout=60000)
     assert t.locator(".kpi").count() == 6
+    assert t.locator('a[aria-label="GitHub repository"]').count() == 1
 
     def click(key, value=None):
         t.click(
@@ -29,6 +30,9 @@ with sync_playwright() as p:
         t.wait_for_timeout(250)
         t.wait_for_selector(sel)
 
+    assert t.locator(".kpi strong").all_inner_texts()[1] == "5"
+    click("samples")
+    t.wait_for_selector("text=Hide examples")
     click("period", "7D")
     assert t.locator(".plot button").count() == 7
     click("series", "Rate")
@@ -42,6 +46,11 @@ with sync_playwright() as p:
     t.click('#results a[href="#/shipments/DEMO10000"]')
     t.wait_for_selector(".trace")
     navigate("shipments", "table")
+    for width in (1100, 1152, 1280, 1366, 1440):
+        t.set_viewport_size({"width": width, "height": 870})
+        assert t.locator(".tablebox").evaluate("x=>x.scrollWidth<=x.clientWidth+1"), (
+            width
+        )
     click("next")
     click("prev")
     click("sort", "brand")
@@ -65,7 +74,7 @@ with sync_playwright() as p:
     t.wait_for_selector("#feed")
     c = browser.new_page(viewport={"width": 390, "height": 844})
     c.on("pageerror", lambda e: errors.append(str(e)))
-    c.goto(t.locator("a[target=_blank]").evaluate("a=>a.href"))
+    c.goto(t.locator("a[href^='#/chat/']").evaluate("a=>a.href"))
     c.set_default_timeout(7000)
     c.wait_for_selector(".message")
 
@@ -89,6 +98,7 @@ with sync_playwright() as p:
         flush=True,
     )
     for route in [
+        "evidence",
         "overview",
         "shipments",
         "shipments/DEMO10000",
@@ -120,6 +130,7 @@ with sync_playwright() as p:
     navigate("brands/Plum")
     t.select_option("[name=tone]", "Formal")
     t.click("#brandForm button")
+    t.wait_for_selector("text=Server policy saved")
     t.reload()
     t.wait_for_selector("#preview")
     assert "Please confirm" in t.inner_text("#preview")
@@ -141,6 +152,6 @@ with sync_playwright() as p:
     t.wait_for_selector(".kpi")
     assert not errors, errors
     print(
-        "11 operator routes, mobile, demo scenarios, theme, settings and reauthentication passed"
+        "12 operator routes, mobile, demo scenarios, theme, settings and reauthentication passed"
     )
     browser.close()

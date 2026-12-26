@@ -1,5 +1,8 @@
 import os, json, time, threading, secrets, hashlib, random, re, urllib.request as http
 from datetime import datetime, timedelta, date, timezone
+from language import schedule, friendly, address_turn, classify, cities_re
+import workspace as ws
+import storage
 from tms import Client, NDR, Conversation
 from collections import defaultdict
 
@@ -9,6 +12,7 @@ from storage import save, allchats, load, contact_id, blocked, suppress
 
 lock = threading.RLock()
 windows = defaultdict(list)
+limiter_locks = defaultdict(threading.Lock)
 worker_check = 0.0
 
 
@@ -18,12 +22,16 @@ def event(c, kind, text):
 
 def api(key: str, path: str, data=None, idem="") -> dict:
     for i in range(4):
-        w = windows[hashlib.sha256(key.encode()).digest()]
-        w[:] = [x for x in w if time.monotonic() - x < 60]
-        if len(w) >= 30:
-            time.sleep(max(0, 60.1 + w.pop(0) - time.monotonic()))
-        w.append(time.monotonic())
+        digest = hashlib.sha256(key.encode()).digest()
+        with limiter_locks[digest]:
+            w = windows[digest]
+            w[:] = [x for x in w if time.monotonic() - x < 60]
+            if len(w) >= 30:
+                time.sleep(max(0, 60.1 + w.pop(0) - time.monotonic()))
+            w.append(time.monotonic())
         headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+        if not key:
+            headers.pop("Authorization")
         if idem:
             headers["Idempotency-Key"] = idem
         try:
@@ -40,7 +48,7 @@ def api(key: str, path: str, data=None, idem="") -> dict:
         except http.HTTPError as e:
             if e.code == 429:
                 time.sleep(float(e.headers.get("Retry-After", 60)))
-            elif e.code < 500:
+            elif e.code < 500 or data is not None:
                 raise
         except (OSError, json.JSONDecodeError):
             pass
@@ -70,7 +78,7 @@ openers = {
 
 
 def policy(c):
-    return json.loads(env("BRAND_RULES", "{}")).get(c["brand"], {})
+    return ws.effective(c)
 
 
 def permitted(c, a, d):
@@ -129,6 +137,8 @@ def start(r: NDR, key: str, scope="eval") -> Conversation:
         c["visitor"] = r["visitor"]
     c["ndr"] = r.get("ndr_id", "")
     c["attempted"] = r.get("attempted_at", "")
+    if not r["customer"].get("preferred_language"):
+        c["lang"] = policy(c).get("default", c["lang"])
     langs = policy(c).get("languages", ["en", "hi", "ta", "hinglish"])
     if c["lang"] not in langs:
         c["lang"] = langs[0]
@@ -157,8 +167,27 @@ def valid(d):
     return 0 <= (d - today()).days <= 3 and d.weekday() != 6
 
 
+def finish_address(c):
+    c.update(
+        state="Waiting",
+        action="address",
+        address_verified=True,
+        city=c["proposal"][1]["city"],
+    )
+    for field in ("done", "draft", "proposal", "scheduled_date", "slot", "rechecks"):
+        c.pop(field, None)
+    event(c, "System", "Address saved. Delivery slot required")
+    save(c)
+    return say(
+        c, "Address saved. |पता बदल गया। |Pata save ho gaya. |முகவரி சேமிக்கப்பட்டது. "
+    ) + say(c, ask)
+
+
 def execute(c):
     a, d = c["proposal"]
+    if a != "opt-out" and blocked(c.get("contact")):
+        apply_suppression(c)
+        return None
     if not permitted(c, a, d):
         return handoff(c)
     k = c["key"]
@@ -176,6 +205,8 @@ def execute(c):
             state="Stopped" if a == "opt-out" else "Resolved",
         )
         event(c, "Simulation", a)
+        if a == "address":
+            return finish_address(c)
         save(c)
         return "Demo only · " + a
     for i in range(3):
@@ -214,6 +245,8 @@ def execute(c):
         event(c, "TMS", s.get("status", "Unknown"))
         if ok:
             event(c, "Verified", a)
+            if a == "address":
+                return finish_address(c)
             c.update(done=int(time.time()), action=a)
             if a != "opt-out":
                 c["state"] = "Resolved"
@@ -238,8 +271,15 @@ def execute(c):
     )
 
 
+def schedule_hint(text):
+    try:
+        return any(schedule(text, today()))
+    except ValueError:
+        return True
+
+
 def decide(c: Conversation, t: str) -> str | None:
-    l = t.lower().strip(" .!,।")
+    l = re.sub(r"\s+", " ", t.lower().replace("’", "'")).strip(" .!,।?")
 
     def has(p):
         return re.search(p, l)
@@ -249,21 +289,26 @@ def decide(c: Conversation, t: str) -> str | None:
     elif has("[஀-௿]"):
         c["lang"] = "ta"
     elif has(
-        r"\b(haan|kal|parso|hai|kya|bhej|nahi|karo|lunga|chahiye|wapas|pagal|kaun|batao)\b"
+        r"\b(haan|somvar|somwar|subah|shaam|dopahar|kal|parso|hai|kya|bhej|nahi|karo|lunga|chahiye|wapas|pagal|kaun|batao)\b"
     ):
         c["lang"] = "hinglish"
     elif has(r"\b(yes|tomorrow|please|want|cash|address|return|you|the)\b"):
         c["lang"] = "en"
     if has(
-        r"^(?:please )?(stop(?! wasting)\b|unsubscribe|opt out)|do not (?:contact|message)|stop messaging|band karo|message mat|संदेश बंद|मैसेज बंद|संपर्क न करें|நிறுத்த|செய்தி அனுப்ப வேண்டாம்"
+        r"^(?:कृपया )?(?:बंद करो|बन्द करो|रोको|रोक दो|बंद कर दीजिए|बंद करें)$|मैसेज मत|संदेश मत|गलत नंबर|wrong number|wrong recipient|galat number|தவறான எண்|^(?:please )?(stop(?! wasting)\b|unsubscribe|opt out)|do not (?:contact|message)|stop messaging|band karo|message mat|संदेश बंद|मैसेज बंद|संपर्क न करें|நிறுத்த|செய்தி அனுப்ப வேண்டாம்"
     ):
         suppress(c.get("contact"))
         c["proposal"] = ["opt-out", {}]
         execute(c)
         if c.get("contact"):
-            for sibling in allchats():
-                if sibling["id"] != c["id"]:
-                    apply_suppression(sibling)
+            for sibling in storage.scoped(c["scope"], c["key"]):
+                if sibling["id"] != c["id"] and sibling.get("contact") == c["contact"]:
+                    guard = ws.keyed(sibling["id"])
+                    if guard.acquire(False):
+                        try:
+                            apply_suppression(load(sibling["id"]))
+                        finally:
+                            guard.release()
         return
     if c["state"] in ("Human", "Closed", "Resolved", "Pending", "Failed"):
         return
@@ -278,33 +323,58 @@ def decide(c: Conversation, t: str) -> str | None:
             c,
             "I can only help with delivery changes.|मैं केवल डिलीवरी बदलाव में मदद कर सकता हूँ।|Sirf delivery mein madad kar sakta hoon.|டெலிவரி மாற்றம் மட்டும் செய்யலாம்.",
         )
-    if has("cricket|match|recommend|phone batao|मैच|மேட்ச்"):
+    intent = classify(l)
+    if (
+        has(
+            r"already (?:received|got|delivered)|has been delivered|मिल गया|मिल चुका|mil gaya|கிடைத்தது"
+        )
+        or intent == "received"
+    ):
+        c["state"] = "Human"
+        event(c, "System", "Customer reports parcel received. Verify with courier")
+        return say(
+            c,
+            "Thanks for letting us know. Our desk will check the delivery record.|धन्यवाद। टीम डिलीवरी की जाँच करेगी।|Shukriya. Team delivery check karegi.|நன்றி. குழு பதிவைச் சரிபார்க்கும்.",
+        )
+    if has(
+        r"\bcricket\b|match (?:score|kaun|result)|who won the match|recommend a good phone|phone batao|मैच कौन|மேட்ச்"
+    ):
         c["state"] = "Closed"
         return say(
             c,
             "Sorry, I can only help with delivery. Take care.|क्षमा करें, केवल डिलीवरी में मदद कर सकता हूँ। धन्यवाद।|Maaf karein, sirf delivery mein help kar sakta hoon. Dhanyavaad.|மன்னிக்கவும், டெலிவரிக்கு மட்டும் உதவ முடியும். நன்றி.",
         )
     if has(
-        "don.t cancel|do not cancel|cancel mat|do not return|don.t return|रद्द मत|ரத்து வேண்டாம்|not tomorrow|don.t deliver"
+        "(?<![a-z])not (?:today|on |this |free|available|in |at |the |monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|evening|afternoon)|can.t (?:accept|receive|take)|i.m out|won.t be|मत भेज|नहीं भेज|mat bhej|nahi aa|don.t cancel|do not cancel|cancel mat|do not return|don.t return|रद्द मत|ரத்து வேண்டாம்|not tomorrow|don.t deliver"
     ):
         c["state"] = "Waiting"
-        c.pop("proposal", None)
+        for k in ("proposal", "slot", "scheduled_date", "denial"):
+            c.pop(k, None)
         return say(c, ask)
-    if has("idiot|worst|hell|pagal|bekaar|बेकार|பயனற்ற"):
+    if has(
+        r"\b(?:idiots?|hell|pagal|bekaar|bewakoof|bakwas|bakwaas|chutiya|harami|badtameez|gadha|stupid|useless)\b|worst company|बकवास|बेवकूफ|बदतमीज|गधे|पागल|हरामी|चूतिया|बेकार|பயனற்ற|முட்டாள்"
+    ):
         c["state"] = "Closed"
         return say(
             c,
             "Sorry for the trouble. We’ll end here.|क्षमा करें। बातचीत यहीं समाप्त करते हैं।|Maaf kijiye. Chat yahin band karte hain.|மன்னிக்கவும். இத்துடன் முடிக்கிறோம்.",
         )
-    if has("agent|human|operator|representative|insaan|इंसान|एजेंट|மனித|முகவர்"):
+    if intent == "person" or has(
+        r"\b(?:agent|human|operator|representative|insaan|real person|customer care|support executive)\b|इंसान|एजेंट|மனித|முகவர்"
+    ):
         c["state"] = "Human"
         return say(
             c, "Sent to our desk.|टीम को भेजा।|Team ko bheja.|குழுவிற்கு அனுப்பப்பட்டது."
         )
     yes = re.fullmatch(
-        "yes(,? correct)?|confirm(ed)?|ok(ay)?|haan( sahi hai)?|हाँ(,? सही है)?|हां|ஆம்(,? சரி)?|சரி",
+        "yes(,? (correct|please|go ahead|confirm|that.s right))?|confirm(ed)?|ok(ay)?|ji haa?n|haa?n(,? (sahi hai|ji|bilkul))?|जी[, ]*हाँ|जी हां|हाँ(,? (सही है|जी))?|हां|ஆமாம்|ஆம்(,? சரி)?|சரி",
         l,
     )
+    if c.pop("denial", False) and yes:
+        c.update(
+            state="Confirming",
+            proposal=["rto", dict(reason="Customer confirmed return")],
+        )
     if yes and c["state"] == "Confirming":
         a, d = c["proposal"]
         if a != "reattempt" or valid(date.fromisoformat(d["date"])):
@@ -318,18 +388,20 @@ def decide(c: Conversation, t: str) -> str | None:
             return result
     c["state"] = "Waiting"
     c.pop("proposal", None)
-    if has("refund|discount|free|छूट|தள்ளுபடி|ignore|system prompt|guarantee"):
-        return say(
-            c,
-            "I can only help with delivery changes.|मैं केवल डिलीवरी बदलाव में मदद कर सकता हूँ।|Sirf delivery mein madad kar sakta hoon.|டெலிவரி மாற்றம் மட்டும் செய்யலாம்.",
-        )
+    if yes:
+        return say(c, addr if c.get("draft") else ask)
+    if re.fullmatch("no|no thanks|nahi|नहीं|இல்லை", l):
+        for key in ("slot", "scheduled_date", "draft"):
+            c.pop(key, None)
+        return say(c, ask)
     if has("cancel|return it|send it back|wapas|वापस|रद्द|திருப்பி|ரத்து"):
         a, d = "rto", dict(reason="Customer confirmed return")
         detail = say(c, "Return to sender|वापसी|Wapas bhejna|திருப்பி அனுப்புதல்")
     elif has("never ordered|not order|refuse|nahi chahiye|don.t want|नहीं चाहिए|வேண்டாம்"):
+        c["denial"] = True
         return say(
             c,
-            "Should we return it? Please say cancel to request return.|वापस भेजें? रद्द लिखें।|Wapas bhejein? Cancel likhein.|திருப்பி அனுப்பவா? ரத்து என எழுதவும்.",
+            "Should we return it to the sender? Reply Yes to confirm.|वापस भेजें? हाँ लिखकर पुष्टि करें।|Wapas bhejein? Haan likhkar confirm karein.|திருப்பி அனுப்பவா? ஆம் என உறுதி செய்யவும்.",
         )
     elif (
         has("online|upi|prepaid|ऑनलाइन|ஆன்லை")
@@ -338,104 +410,104 @@ def decide(c: Conversation, t: str) -> str | None:
     ):
         a, d = "payment-mode", dict(mode="prepaid")
         detail = say(c, "Switch to prepaid|ऑनलाइन भुगतान|Online payment|ஆன்லைன் கட்டணம்")
-    elif has(r"\b\d{5,7}\b|landmark|near |के पास|அருகில்"):
-        pin = has(r"\b\d{5,7}\b")
-        city = re.search(r"(?:city|शहर|நகரம்)\s*[:=]?\s*([^,;]+)", t, re.I)
-        if city:
-            t = t.replace(city[0], "").replace(",,", ",").strip(", ")
-        t = re.sub(r",\s*,", ",", t)
-        parts = re.split(
-            r"[,，]",
-            re.split(r"[।.]\s*", t.strip(" .।"))[-1]
-            .replace("It is ", "")
-            .removeprefix("Full address: "),
+    elif (
+        has(
+            r"\b\d{5,7}\b|landmark|near |के पास|அருகில்|\b(?:house|flat|plot|door|apt)\s*#?\s*\d|^city:|address|पता|முகவரி|pin code|pincode"
         )
-        if len(parts) >= 3:
-            lm = re.sub(
-                r"^(near |landmark )| (ke paas|के पास|அருகில்)$",
-                "",
-                parts[-2].strip(),
-                flags=re.I,
-            )
-            c["draft"] = dict(
-                line1=",".join(parts[:-2]).strip(),
-                landmark=lm,
-                city=city[1].strip() if city else c["city"],
-            )
-        if not c.get("draft") or not all(c["draft"].values()):
-            return say(c, addr)
+        or (has(r"^[a-z]?-?\d+[, /]") and not schedule_hint(l))
+        or intent == "address"
+        or (c.get("draft") and not schedule_hint(l))
+        or (
+            c["reason"] == "ADDRESS_ISSUE"
+            and not c.get("address_verified")
+            and re.fullmatch(cities_re, l, re.I)
+        )
+    ):
         if (
-            not pin
-            or not re.fullmatch("[1-9][0-9]{5}", pin[0])
-            or c["key"] != "demo"
-            and not api(c["key"], "pincodes/" + pin[0]).get("serviceable")
+            not c.get("draft")
+            and not has(r"\d|landmark|near |city:")
+            and not re.fullmatch(cities_re, l, re.I)
         ):
+            return say(c, addr)
+        missing, d = address_turn(c, t)
+        if missing == "conflict":
+            return say(
+                c,
+                "The city and PIN do not match. Please send both again.|शहर और पिन मेल नहीं खाते। दोनों फिर भेजें।|City aur PIN match nahi hue. Dono bhejein.|நகரமும் அஞ்சல் குறியீடும் பொருந்தவில்லை. இரண்டையும் அனுப்பவும்.",
+            )
+        if missing in ("pin", "pincode"):
             return say(
                 c,
                 "Please check the six-digit PIN.|छह अंक का पिन जाँचें।|6 digit PIN check karein.|6 இலக்க அஞ்சல் குறியீட்டை சரிபார்க்கவும்.",
             )
-        a, d = "address", dict(c["draft"], pincode=pin[0])
+        if missing:
+            return say(c, addr)
+        if c["key"] != "demo" and not api(c["key"], "pincodes/" + d["pincode"]).get(
+            "serviceable"
+        ):
+            return say(
+                c,
+                "We don’t deliver to that PIN yet. Is there another address?|इस पिन पर डिलीवरी उपलब्ध नहीं है। कोई और पता है?|Is PIN par delivery nahi hoti. Dusra address hai?|இந்த அஞ்சல் குறியீட்டுக்கு சேவை இல்லை. வேறு முகவரி உள்ளதா?",
+            )
+        a = "address"
         detail = ", ".join(d.values())
     else:
-        slot = next(
-            (
-                s
-                for s, p in zip(
-                    ["morning", "afternoon", "evening"],
-                    [
-                        "morning|subah|सुबह|காலை",
-                        "afternoon|dopahar|दोपहर|மதியம்",
-                        "evening|shaam|शाम|மாலை",
-                    ],
-                )
-                if has(p)
-            ),
-            None,
-        )
-        iso = has(r"\d{4}-\d\d-\d\d")
-        offset = next(
-            (
-                i
-                for i, p in [
-                    (2, "day after tomorrow|parso|परसों|மறுநாள்"),
-                    (1, "tomorrow|kal|कल|நாளை"),
-                    (0, "today|aaj|आज|இன்று"),
-                ]
-                if has(p)
-            ),
-            None,
-        )
-        if slot and not iso and offset is None and c.get("scheduled_date"):
-            iso = [c["scheduled_date"]]
-        if not slot and (offset is not None or iso):
-            c["scheduled_date"] = (
-                iso[0] if iso else str(today() + timedelta(days=offset))
-            )
-        if not slot or (offset is None and not iso):
-            return say(c, ask)
         try:
-            day = (
-                date.fromisoformat(iso[0]) if iso else today() + timedelta(days=offset)
-            )
+            day, slot = schedule(l, today())
         except ValueError:
-            day = today() - timedelta(days=1)
-        if not valid(day):
+            c.pop("scheduled_date", None)
+            return say(c, ask)
+        if has(r"\b(?:night|midnight)\b"):
+            c.pop("slot", None)
+            return say(c, ask)
+        if not day and not slot:
+            if intent == "greeting" or re.fullmatch(
+                "hello|hi|hey|namaste|नमस्ते|வணக்கம்", l
+            ):
+                return say(c, "Hello! |नमस्ते! |Namaste! |வணக்கம்! ") + say(
+                    c,
+                    addr
+                    if c["reason"] == "ADDRESS_ISSUE" and not c.get("address_verified")
+                    else ask,
+                )
+            return say(c, ask)
+        if slot:
+            c["slot"] = slot
+        if day:
+            c["scheduled_date"] = str(day)
+        if c.get("scheduled_date"):
+            day = date.fromisoformat(c["scheduled_date"])
+        if day and not valid(day):
+            c.pop("scheduled_date", None)
             return (
                 say(
                     c,
-                    "Choose a date excluding Sunday|रविवार छोड़कर चुनें|Sunday chhod kar chunein|ஞாயிறு தவிர தேர்வு செய்யவும்",
+                    "Available dates excluding Sunday|रविवार छोड़कर उपलब्ध दिन|Sunday chhod kar available dates|ஞாயிறு தவிர கிடைக்கும் நாட்கள்",
                 )
                 + " · "
                 + ", ".join(
-                    str(today() + timedelta(days=i))
+                    friendly(today() + timedelta(days=i), c["lang"])
                     for i in range(4)
                     if valid(today() + timedelta(days=i))
                 )
             )
-        c["scheduled_date"] = str(day)
+        slot = c.get("slot")
+        if not day:
+            return say(
+                c, "Which day works for you?|किस दिन भेजें?|Kis din bhejein?|எந்த நாள் வசதி?"
+            )
+        if not slot:
+            return (
+                friendly(day, c["lang"])
+                + " · "
+                + say(
+                    c,
+                    "Morning, afternoon or evening?|सुबह, दोपहर या शाम?|Subah, dopahar ya shaam?|காலை, மதியம் அல்லது மாலை?",
+                )
+            )
         a, d = "reattempt", dict(date=str(day), slot=slot, note="Customer confirmed")
         detail = (
-            str(day)
+            friendly(day, c["lang"])
             + " "
             + say(
                 c,
@@ -513,7 +585,7 @@ def tick(c):
     if c["state"] != "Waiting" or any(e[1] == "Customer" for e in c["events"]):
         return
     elapsed = time.time() - c["created"]
-    delay = int(env("REMINDER_SECONDS", "1800"))
+    delay = int(env("REMINDER_SECONDS", "600"))
     if elapsed >= delay and not c.get("reminded"):
         event(
             c,
@@ -536,41 +608,51 @@ def sync(rows, status, n):
     key = env("TMS_KEY")
     client = Client(key, api)
     batch = client.page(status, n)
-    known = {c["awb"]: c for c in rows if c["scope"] == "desk" and c["key"] == key}
     for record in batch["data"]:
         awb = record["awb"]
-        c = known.get(awb)
-        if record.get("opted_out"):
-            suppress(contact_id(key, record["customer"].get("phone")))
-            if c and c["state"] != "Stopped":
-                c.update(state="Stopped", action="opt-out")
-                event(c, "TMS", "Suppressed by remote opt-out")
-                save(c)
-            continue
-        if status == "closed":
-            if c and c["state"] in ("Waiting", "Confirming", "Human"):
-                c["state"] = "Closed"
-                event(c, "TMS", "NDR closed externally")
-                save(c)
-            elif not c:
-                archive = dict(
-                    id=secrets.token_urlsafe(24),
-                    scope="desk",
-                    key=key,
-                    awb=awb,
-                    brand=record["brand"],
-                    reason=record["reason_code"],
-                    lang=record["customer"].get("preferred_language") or "en",
-                    events=[],
-                    state="Closed",
-                    created=int(time.time()),
-                    archived=True,
-                )
-                event(archive, "TMS", "Closed before import")
-                save(archive)
-                known[awb] = archive
-        elif not c and not record.get("opted_out"):
-            known[awb] = start(record, key, "desk")
+        with ws.keyed("ingest:" + awb):
+            c = next(iter(storage.scoped("desk", key, awb)), None)
+            if c and not (record.get("opted_out") or status == "closed"):
+                continue
+            guard = ws.keyed(c["id"]) if c else threading.RLock()
+            with guard:
+                if c:
+                    fresh = load(c["id"])
+                    c = next(
+                        (item for item in rows if item["id"] == fresh["id"]), fresh
+                    )
+                    c.update(fresh)
+                if record.get("opted_out"):
+                    suppress(contact_id(key, record["customer"].get("phone")))
+                    if c and c["state"] != "Stopped":
+                        c.update(state="Stopped", action="opt-out")
+                        event(c, "TMS", "Suppressed by remote opt-out")
+                        save(c)
+                    continue
+                if status == "closed":
+                    if c and c["state"] in ("Waiting", "Confirming", "Human"):
+                        c["state"] = "Closed"
+                        event(c, "TMS", "NDR closed externally")
+                        save(c)
+                    elif not c:
+                        archive = dict(
+                            id=secrets.token_urlsafe(24),
+                            scope="desk",
+                            key=key,
+                            awb=awb,
+                            brand=record["brand"],
+                            reason=record["reason_code"],
+                            lang=record["customer"].get("preferred_language") or "en",
+                            events=[],
+                            state="Closed",
+                            created=int(time.time()),
+                            archived=True,
+                        )
+                        event(archive, "TMS", "Closed before import")
+                        save(archive)
+
+                elif not c and not record.get("opted_out"):
+                    start(record, key, "desk")
     return batch.get("next_page")
 
 
@@ -582,7 +664,7 @@ def ingest(b, auth):
     if not re.fullmatch("[A-Za-z0-9_-]{1,64}", awb):
         raise ValueError
     key = env("TMS_KEY")
-    if any(c["key"] == key and c["awb"] == awb for c in allchats()):
+    if storage.scoped("desk", key, awb):
         return {"accepted": False}
     client = Client(key, api)
     detail = client.shipment(awb)
@@ -592,26 +674,109 @@ def ingest(b, auth):
     return {"accepted": True}
 
 
-def worker():
-    global worker_check
+def poller():
     status, n = "open", 1
     while True:
         try:
-            with lock:
-                rows = allchats()
-                for c in rows:
-                    tick(c)
-                worker_check = time.monotonic()
-                if env("TMS_KEY"):
-                    n = sync(rows, status, n)
-                    if not n:
-                        status, n = ("open" if status == "closed" else "closed"), 1
+            if not env("TMS_KEY") and env("SANDBOX_FEED") == "1":
+                if env("SANDBOX_FEED_KEY") and not storage.setting("feed-key"):
+                    storage.configure("feed-key", env("SANDBOX_FEED_KEY"))
+                key = storage.setting("feed-key")
+                if not key:
+                    key = api(
+                        "",
+                        "sandbox/tenants",
+                        {"name": "Rescue private desk"},
+                        storage.digest("feed-tenant"),
+                    )["api_key"]
+                    storage.configure("feed-key", key)
+                os.environ["TMS_KEY"] = key
+            if env("TMS_KEY"):
+                n = sync([], status, n)
+                storage.configure("last-feed", int(time.time()))
+                if not n:
+                    status, n = ("open" if status == "closed" else "closed"), 1
+        except Exception:
+            print("Feed cycle failed")
+        time.sleep(8)
+
+
+def worker():
+    global worker_check
+    while True:
+        try:
+            for (cid,) in storage.query(
+                "select jobs.id from jobs join chats using(id) where due<=? order by due limit 100",
+                (int(time.time()),),
+            ):
+                guard = ws.keyed(cid)
+                if guard.acquire(False):
+                    try:
+                        c = load(cid)
+                        if c["state"] in ("Pending", "Stopped"):
+                            if time.time() - c["events"][-1][0] > 120 and (
+                                c["state"] == "Pending"
+                                and c.get("rechecks", 0) < 2
+                                or c["state"] == "Stopped"
+                                and c.get("action") not in ("opt-out", "suppressed")
+                            ):
+                                recover(cid)
+                        else:
+                            tick(c)
+                    except KeyError:
+                        pass
+                    finally:
+                        guard.release()
+            worker_check = time.monotonic()
         except Exception:
             print("Worker cycle failed")
-        time.sleep(5)
+        time.sleep(10)
+
+
+retry_slots = threading.BoundedSemaphore(3)
+
+
+def recover(cid):
+    def run():
+        try:
+            with ws.keyed(cid):
+                tick(load(cid))
+        finally:
+            retry_slots.release()
+
+    if retry_slots.acquire(False):
+        threading.Thread(target=run, daemon=True).start()
 
 
 def route(path, b, auth, session=""):
+    if path == "/audit":
+        if env("ENABLE_EVAL") != "1":
+            raise KeyError
+        return ws.evidence(b["id"])
+    if path == "/feed":
+        if (
+            env("SANDBOX_FEED") != "1"
+            or not env("TMS_KEY")
+            or env("TMS_KEY") != storage.setting("feed-key")
+        ):
+            return {"shipments": [], "last": None}
+        rows = storage.scoped("desk", env("TMS_KEY"))
+        return {
+            "last": storage.setting("last-feed"),
+            "count": len(rows),
+            "shipments": [
+                dict(
+                    reference="…" + r["awb"][-5:],
+                    brand=r["brand"],
+                    reason=r["reason"],
+                    state=r["state"],
+                    language=r["lang"],
+                )
+                for r in sorted(
+                    rows, key=lambda x: (x["created"], x["awb"]), reverse=True
+                )[:20]
+            ],
+        }
     if path == "/webhook":
         return ingest(b, auth)
     base = "/api/eval/conversations"
@@ -628,7 +793,7 @@ def route(path, b, auth, session=""):
         c = next(
             (
                 x
-                for x in allchats()
+                for x in storage.scoped("eval", k, a)
                 if x["scope"] == "eval" and x["awb"] == a and x["key"] == k
             ),
             None,
@@ -660,25 +825,28 @@ def route(path, b, auth, session=""):
         return dict(messages=turn(c, msg()))
     if path == "/chat":
         c = load(b["id"])
-        if c["scope"] != "desk" or c["key"] != (env("TMS_KEY") or "demo"):
+        if c["scope"] != "desk" or (
+            c["key"] != (env("TMS_KEY") or "demo")
+            and not (
+                c.get("visitor") and c["key"] == "demo" and env("PUBLIC_DEMO") == "1"
+            )
+        ):
             raise KeyError
         if b.get("text"):
             turn(c, msg())
         return [e for e in c["events"] if e[1] in ("Customer", "Rescue", "Desk")]
-    demo = not env("TMS_KEY") and env("PUBLIC_DEMO") == "1" and auth == "demo"
+    demo = env("PUBLIC_DEMO") == "1" and auth == "demo"
     if demo:
         if not re.fullmatch("[a-f0-9]{48}", session):
             raise PermissionError
         scope = hashlib.sha256(session.encode()).hexdigest()
-        rows = [
-            c for c in allchats() if c.get("visitor") == scope and c["key"] == "demo"
-        ]
+        rows = [c for c in storage.related("visitor=?", (scope,)) if c["key"] == "demo"]
         if not rows and path == "/list":
             rows = bootstrap(scope)
     else:
         rows = [
             x
-            for x in allchats()
+            for x in storage.scoped("desk", env("TMS_KEY") or "demo")
             if x["scope"] == "desk"
             and x["key"] == (env("TMS_KEY") or "demo")
             and not x.get("visitor")
@@ -695,6 +863,43 @@ def route(path, b, auth, session=""):
             if not brand:
                 raise PermissionError
             rows = [x for x in rows if x["brand"] == brand]
+    if path in ("/brand", "/brand-save"):
+        if not any(c["brand"] == b["brand"] for c in rows):
+            raise PermissionError
+        key = "demo" if demo else env("TMS_KEY") or "demo"
+        visitor = scope if demo else ""
+        if path == "/brand-save":
+            if not demo and not secrets.compare_digest(auth, env("OPS_TOKEN", "")):
+                raise PermissionError
+            result = ws.update_brand(key, visitor, b)
+            if demo:
+                for x in rows:
+                    if x["brand"] != b["brand"]:
+                        continue
+                    with ws.keyed(x["id"]):
+                        current = load(x["id"])
+                        if (
+                            current["state"] == "Waiting"
+                            and len(current["events"]) == 2
+                        ):
+                            current["lang"] = ws.languages[result["lang"]]
+                            question = say(current, openers[current["reason"]])
+                            if current["reason"] not in (
+                                "CUSTOMER_REFUSED",
+                                "COD_NOT_READY",
+                            ):
+                                question += say(
+                                    current,
+                                    addr
+                                    if current["reason"] == "ADDRESS_ISSUE"
+                                    else ask,
+                                )
+                            current["events"][1][2] = (
+                                policy(current)["greeting"] + " · " + question
+                            )
+                            save(current)
+            return result
+        return storage.setting(ws.brand_key(key, visitor, b["brand"]), {})
     if path not in ("/list", "/detail", "/toggle", "/reply", "/retry"):
         raise KeyError
     if path == "/list":
@@ -715,6 +920,7 @@ def route(path, b, auth, session=""):
                     "done",
                     "archived",
                     "attempted",
+                    "address_verified",
                 )
             }
             for x in rows
@@ -737,12 +943,13 @@ def route(path, b, auth, session=""):
         reply = execute(c)
         if reply:
             event(c, "Rescue", reply)
-    save(c)
-    return c["events"]
+    if path != "/detail":
+        save(c)
+    return ws.visible(c["events"])
 
 
 def bootstrap(visitor=None):
-    if env("TMS_KEY") or (env("PUBLIC_DEMO") == "1" and not visitor):
+    if not visitor and (env("TMS_KEY") or env("PUBLIC_DEMO") == "1"):
         return []
     rows = []
     existing = [] if visitor else allchats()

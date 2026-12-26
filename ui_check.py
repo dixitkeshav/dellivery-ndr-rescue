@@ -11,7 +11,7 @@ with sync_playwright() as p:
     desk.set_default_timeout(12000)
     desk.wait_for_selector("#feed")
     customer = b.new_page(viewport={"width": 390, "height": 844})
-    customer.goto(desk.locator("a[target=_blank]").evaluate("a=>a.href"))
+    customer.goto(desk.locator("a[href^='#/chat/']").evaluate("a=>a.href"))
     customer.wait_for_selector(".message")
 
     def toggle():

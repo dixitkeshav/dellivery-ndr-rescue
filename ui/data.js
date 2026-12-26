@@ -7,7 +7,8 @@ const now=()=>Math.floor(Date.now()/1000),age=t=>{let m=Math.max(0,Math.floor((n
 const date=t=>new Date(t*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short'}),clock=t=>new Date(t*1000).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})
 let rows=[],cache={},demo=false,token=sessionStorage.ops||'demo',last=0,health=false,period=30,series='Volume',active='',view='',param='',epoch=0
 const local=key=>JSON.parse(localStorage.getItem('rescue:'+key)||'null'),put=(key,v)=>localStorage.setItem('rescue:'+key,JSON.stringify(v))
-let prefs=local('prefs')||{theme:'Dark',name:'Desk Operator',alerts:true,language:'English',history:true}
+let prefs=local('prefs')||{theme:'Dark',name:'Desk Operator',alerts:true,language:'English',history:false}
+if(!local('newMetrics')){prefs.history=false;put('prefs',prefs);put('newMetrics',true)}
 if(!sessionStorage.visitor)sessionStorage.visitor=Array.from(crypto.getRandomValues(new Uint8Array(24)),v=>v.toString(16).padStart(2,'0')).join('')
 async function api(path,data={}){
  let res=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Ops':path==='chat'?'':token,'X-Visitor':path==='chat'?'':sessionStorage.visitor},body:JSON.stringify(data)})
@@ -44,9 +45,16 @@ function sampleLog(r){
  }}
  return log
 }
-const events=r=>r.sample?sampleLog(r):cache[r.id]||[],find=id=>rows.find(r=>r.id===id||r.awb===id),handled=r=>r.state==='Resolved',saved=r=>handled(r)&&['address','reattempt'].includes(r.action),openCase=r=>['Waiting','Confirming','Human','Failed','Pending'].includes(r.state)
+function eventLabel(k,v){
+ if(k==='System'&&reasons[v.split(' ')[0]])return reasons[v.split(' ')[0]]
+ if(k==='Intent')return 'Requested change · '+(actions[v]||v)
+ if(k==='Attempt'){let [a,n]=v.split(' ');return 'Sending to TMS · '+(actions[a]||a)+' · Try '+n}
+ if(k==='Verified'||k==='Simulation')return (k==='Verified'?'Verified':'Simulated')+' · '+(actions[v]||v)
+ return v
+}
+const events=r=>r.sample?sampleLog(r):cache[r.id]||[],find=id=>rows.find(r=>r.id===id||r.awb===id),handled=r=>r.state==='Resolved',saved=r=>handled(r)&&r.action==='reattempt',openCase=r=>['Waiting','Confirming','Human','Failed','Pending'].includes(r.state)
 const priority=r=>['Failed','Pending'].includes(r.state)?'High':r.state==='Human'?'Medium':'Normal'
-const issue=r=>({Pending:'Unverified TMS write',Failed:'TMS update failed',Human:'Human takeover requested',Confirming:'Awaiting confirmation',Waiting:'Awaiting customer reply'}[r.state]||state(r.state))
+const issue=r=>r.address_verified&&r.state==='Waiting'?'Address saved · select a slot':({Pending:'Unverified TMS write',Failed:'TMS update failed',Human:'Human takeover requested',Confirming:'Awaiting confirmation',Waiting:'Awaiting customer reply'}[r.state]||state(r.state))
 const attention=()=>rows.filter(openCase).sort((a,b)=>['Pending','Failed','Human','Confirming','Waiting'].indexOf(a.state)-['Pending','Failed','Human','Confirming','Waiting'].indexOf(b.state)||a.created-b.created)
 const pct=(n,d)=>d?+(100*n/d).toFixed(1)+'%':'—',money=n=>'₹'+n.toLocaleString('en-IN')
 function stats(list){
@@ -57,6 +65,6 @@ function stats(list){
 async function sync(){
  const raw=await api('list')
  demo=token==='demo'&&raw.length>0&&raw.every(r=>r.awb.startsWith('DEMO'))
- rows=[...raw,...(demo&&prefs.history?fixtures():[])].sort((a,b)=>b.created-a.created)
+ rows=[...raw,...(demo&&prefs.history?fixtures():[])].sort((a,b)=>b.created-a.created||a.awb.localeCompare(b.awb))
  last=now()
 }

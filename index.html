@@ -11,6 +11,8 @@ aside{position:fixed;inset:0 auto 0 0;z-index:6;width:var(--side);background:var
 @media(max-width:750px){.split,.half,.trio,.inbox{grid-template-columns:minmax(0,1fr)}main{padding:16px}.inbox{height:auto}.inbox>section+section{border:0;border-top:1px solid var(--line)}.inbox>section:first-child{max-height:230px}.inbox>section:nth-child(2){min-height:460px;height:68dvh}.inbox>section:last-child{display:block}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.crumb>span,.crumb>svg,.quick span,.desktop,.live span:last-child{display:none}.quick{background:none;border:none;padding:8px}.live{margin:0}.heading{margin-bottom:16px}h1{font-size:23px}.cardhead,.pad{padding:16px}.cardhead{flex-wrap:wrap}.kpi strong{font-size:24px}.kpi .bar svg{display:none}.bar{flex-wrap:wrap}.line{gap:8px}.line .tag{font-size:11px}.line time{display:none}.line .avatar{display:none}button,.btn{min-height:40px}.plot button{min-height:0}.tabs>*{min-height:32px}.breakdown time{display:block}.chart{margin-inline:12px}.chart text{font-size:14px}.chat input{font-size:16px}header .crumb{gap:4px}header{padding:0 10px}.fields{gap:12px}.feedline{flex-wrap:nowrap}.stack{gap:12px}dialog{padding:16px}.flex.wrap>*{max-width:100%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 .chat .brand,.chat header svg{--green:#6ceec4}.chat .message{font-size:16px}.chat footer button{min-height:44px}.chat input{min-height:44px}.compact .workspace{min-height:40px}.compact .workspace svg{flex:none} .card .clip{max-width:100%} #compose[hidden]{display:none}
+@media(min-width:961px) and (max-width:1480px){.tablebox th,.tablebox td{padding-inline:8px;white-space:normal;font-size:12px;overflow-wrap:anywhere}.tablebox th button{white-space:normal;text-align:left;gap:4px}.tablebox .tag{white-space:normal}.tablebox table{width:100%}.tablebox th svg{width:13px}.tablebox .num{white-space:nowrap}}
+@media(max-width:1100px){.tablebox table,.tablebox tbody{display:block}.tablebox thead{display:flex;flex-wrap:wrap}.tablebox thead tr{display:flex;flex-wrap:wrap}.tablebox th,.tablebox td{border:0;padding:6px;white-space:normal}.tablebox tbody tr{display:flex;gap:4px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding:12px}.tablebox td:first-child,.tablebox th:first-child{padding-left:6px}.tablebox td:last-child{margin-left:auto}.tablebox th button{font-size:11px;min-height:32px}.tablebox th:last-child{display:none}}
 </style>
 <body><div id="root"></div><dialog id="popup"></dialog><div role="status" id="toast"></div><script>
 'use strict';
@@ -176,7 +178,8 @@ const now=()=>Math.floor(Date.now()/1000),age=t=>{let m=Math.max(0,Math.floor((n
 const date=t=>new Date(t*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short'}),clock=t=>new Date(t*1000).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})
 let rows=[],cache={},demo=false,token=sessionStorage.ops||'demo',last=0,health=false,period=30,series='Volume',active='',view='',param='',epoch=0
 const local=key=>JSON.parse(localStorage.getItem('rescue:'+key)||'null'),put=(key,v)=>localStorage.setItem('rescue:'+key,JSON.stringify(v))
-let prefs=local('prefs')||{theme:'Dark',name:'Desk Operator',alerts:true,language:'English',history:true}
+let prefs=local('prefs')||{theme:'Dark',name:'Desk Operator',alerts:true,language:'English',history:false}
+if(!local('newMetrics')){prefs.history=false;put('prefs',prefs);put('newMetrics',true)}
 if(!sessionStorage.visitor)sessionStorage.visitor=Array.from(crypto.getRandomValues(new Uint8Array(24)),v=>v.toString(16).padStart(2,'0')).join('')
 async function api(path,data={}){
  let res=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Ops':path==='chat'?'':token,'X-Visitor':path==='chat'?'':sessionStorage.visitor},body:JSON.stringify(data)})
@@ -213,9 +216,16 @@ function sampleLog(r){
  }}
  return log
 }
-const events=r=>r.sample?sampleLog(r):cache[r.id]||[],find=id=>rows.find(r=>r.id===id||r.awb===id),handled=r=>r.state==='Resolved',saved=r=>handled(r)&&['address','reattempt'].includes(r.action),openCase=r=>['Waiting','Confirming','Human','Failed','Pending'].includes(r.state)
+function eventLabel(k,v){
+ if(k==='System'&&reasons[v.split(' ')[0]])return reasons[v.split(' ')[0]]
+ if(k==='Intent')return 'Requested change · '+(actions[v]||v)
+ if(k==='Attempt'){let [a,n]=v.split(' ');return 'Sending to TMS · '+(actions[a]||a)+' · Try '+n}
+ if(k==='Verified'||k==='Simulation')return (k==='Verified'?'Verified':'Simulated')+' · '+(actions[v]||v)
+ return v
+}
+const events=r=>r.sample?sampleLog(r):cache[r.id]||[],find=id=>rows.find(r=>r.id===id||r.awb===id),handled=r=>r.state==='Resolved',saved=r=>handled(r)&&r.action==='reattempt',openCase=r=>['Waiting','Confirming','Human','Failed','Pending'].includes(r.state)
 const priority=r=>['Failed','Pending'].includes(r.state)?'High':r.state==='Human'?'Medium':'Normal'
-const issue=r=>({Pending:'Unverified TMS write',Failed:'TMS update failed',Human:'Human takeover requested',Confirming:'Awaiting confirmation',Waiting:'Awaiting customer reply'}[r.state]||state(r.state))
+const issue=r=>r.address_verified&&r.state==='Waiting'?'Address saved · select a slot':({Pending:'Unverified TMS write',Failed:'TMS update failed',Human:'Human takeover requested',Confirming:'Awaiting confirmation',Waiting:'Awaiting customer reply'}[r.state]||state(r.state))
 const attention=()=>rows.filter(openCase).sort((a,b)=>['Pending','Failed','Human','Confirming','Waiting'].indexOf(a.state)-['Pending','Failed','Human','Confirming','Waiting'].indexOf(b.state)||a.created-b.created)
 const pct=(n,d)=>d?+(100*n/d).toFixed(1)+'%':'—',money=n=>'₹'+n.toLocaleString('en-IN')
 function stats(list){
@@ -226,7 +236,7 @@ function stats(list){
 async function sync(){
  const raw=await api('list')
  demo=token==='demo'&&raw.length>0&&raw.every(r=>r.awb.startsWith('DEMO'))
- rows=[...raw,...(demo&&prefs.history?fixtures():[])].sort((a,b)=>b.created-a.created)
+ rows=[...raw,...(demo&&prefs.history?fixtures():[])].sort((a,b)=>b.created-a.created||a.awb.localeCompare(b.awb))
  last=now()
 }
 
@@ -243,7 +253,7 @@ const fields=obj=>'<div class="fields">'+Object.entries(obj).map(([k,v])=>'<div>
 const head=(title,right='')=>'<div class="bar cardhead"><h2>'+esc(title)+'</h2>'+right+'</div>'
 const heading=(title,sub,controls='')=>'<div class="bar heading"><div><h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p></div><div class="flex wrap">'+controls+'</div></div>'
 const tabs=(a,list,v)=>'<div class="tabs">'+list.map(x=>btn(a,x,'',x===v?'active':'',x)).join('')+'</div>'
-const pages={overview:['Overview','layout-dashboard'],shipments:['Shipments','package'],conversations:['Conversations','messages-square'],'agent-activity':['Agent activity','activity'],analytics:['Analytics','chart-no-axes-combined'],brands:['Brands','building-2'],settings:['Settings','settings'],demo:['Guided demo','circle-play']}
+const pages={overview:['Overview','layout-dashboard'],shipments:['Shipments','package'],conversations:['Conversations','messages-square'],'agent-activity':['Agent activity','activity'],analytics:['Analytics','chart-no-axes-combined'],brands:['Brands','building-2'],evidence:['Sandbox feed','database'],settings:['Settings','settings'],demo:['Guided demo','circle-play']}
 const initials=s=>s.split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase()
 let timer
 function toast(s){$('toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',3400)}
@@ -253,10 +263,10 @@ function dialog(title,body,drawer=false){
 function shell(){
  document.body.classList.remove('open')
  const nav=Object.entries(pages).map(([id,[s,ic]])=>({overview:'<p>Workspace</p>',analytics:'<p>Intelligence</p>',settings:'<p>System</p>'}[id]||'')+'<a title="'+s+'" href="#/'+id+'" class="nav '+(view===id?'sel':'')+'">'+icon(ic,18)+'<span>'+s+'</span>'+(id==='shipments'?'<span class="count">'+stats(rows).open+'</span>':'')+'</a>').join('')
- $('root').innerHTML='<div id="shade" data-act="collapse"></div><aside>'+brand+'<button class="workspace" data-act="profile">'+icon('building-2')+'<span class="grow clip" style="text-align:left">'+(demo?'Demo workspace':'Operations desk')+'</span><span>'+icon('chevrons-up-down',14)+'</span></button><nav>'+nav+'</nav><a class="health flex" href="#/settings"><i class="dot '+(health?'green':'amber')+'"></i><span>'+(health?'System operational':'Health unavailable')+'</span></a><div class="profile"><span class="avatar">'+esc(initials(prefs.name))+'</span><span class="grow clip">'+esc(prefs.name)+'<br><small>Operator</small></span>'+ib('profile','chevrons-up-down','Account menu')+'</div></aside><div class="body"><header class="bar"><div class="crumb">'+ib('collapse','panel-left','Toggle sidebar')+'<span>Workspace</span>'+icon('chevron-right',14)+'<b>'+pages[view][0]+'</b></div><div class="flex"><button class="quick" data-act="global" aria-label="Search workspace">'+icon('search')+'<span>Search workspace</span><span class="key">⌘ K</span></button><div id="live" class="live flex"><i class="dot"></i><span>Live</span></div>'+ib('theme',prefs.theme==='Dark'?'sun':'moon','Switch theme')+'<div class="'+(prefs.alerts&&attention().length?'bell':'')+'">'+ib('alerts','bell','Notifications')+'</div></div></header><main id="page"><div class="skeleton"></div></main></div>'
+ $('root').innerHTML='<div id="shade" data-act="collapse"></div><aside>'+brand+'<button class="workspace" data-act="profile">'+icon('building-2')+'<span class="grow clip" style="text-align:left">'+(demo?'Demo workspace':'Operations desk')+'</span><span>'+icon('chevrons-up-down',14)+'</span></button><nav>'+nav+'</nav><a class="health flex" href="#/settings"><i class="dot '+(health?'green':'amber')+'"></i><span>'+(health?'System operational':'Health unavailable')+'</span></a><a href="https://github.com/dixitkeshav/dellivery-ndr-rescue" target="_blank" rel="noopener" class="nav" aria-label="GitHub repository">'+icon('external-link')+'<span>GitHub repository</span></a><div class="profile"><span class="avatar">'+esc(initials(prefs.name))+'</span><span class="grow clip">'+esc(prefs.name)+'<br><small>Operator</small></span>'+ib('profile','chevrons-up-down','Account menu')+'</div></aside><div class="body"><header class="bar"><div class="crumb">'+ib('collapse','panel-left','Toggle sidebar')+'<span>Workspace</span>'+icon('chevron-right',14)+'<b>'+pages[view][0]+'</b></div><div class="flex"><button class="quick" data-act="global" aria-label="Search workspace">'+icon('search')+'<span>Search workspace</span><span class="key">⌘ K</span></button><div id="live" class="live flex"><i class="dot"></i><span>Live</span></div>'+ib('theme',prefs.theme==='Dark'?'sun':'moon','Switch theme')+'<div class="'+(prefs.alerts&&attention().length?'bell':'')+'">'+ib('alerts','bell','Notifications')+'</div></div></header><main id="page"><div class="skeleton"></div></main></div>'
 }
 function profile(){
- dialog('Workspace','<div class="flex"><span class="avatar">'+esc(initials(prefs.name))+'</span><b>'+esc(prefs.name)+'</b>'+badge(demo?'Demo':'Operator','green')+'</div><p>'+(demo?'Five interactive demo shipments. Additional history is simulated and read-only.':'Connected to the configured operator account.')+'</p>'+link('settings','Workspace settings','settings')+btn('login','Switch account','user-round')+btn('logout','Sign out','log-out'))
+ dialog('Workspace','<div class="flex"><span class="avatar">'+esc(initials(prefs.name))+'</span><b>'+esc(prefs.name)+'</b>'+badge(demo?'Demo':'Operator','green')+'</div><p>'+(demo?'Interactive simulation. Open Sandbox feed for real TMS events.':'Connected to the configured operator account.')+'</p>'+link('settings','Workspace settings','settings')+btn('login','Switch account','user-round')+btn('logout','Sign out','log-out'))
 }
 function login(error=''){
  $('popup').close();$('root').innerHTML='<div class="center" style="min-height:100dvh;padding:16px"><form id="login" class="card pad stack" style="width:min(380px,90vw);text-align:left">'+brand+'<h1>Operations desk</h1><label>Operator token<input type="password" id="pass" required autocomplete="current-password"></label><button class="primary">Sign in</button>'+btn('enter','Explore demo','circle-play').replace('<button','<button type="button"')+'<small role="alert">'+esc(error||'Use fictional details in the demo workspace.')+'</small></form></div>'
@@ -269,7 +279,7 @@ function searchGlobal(q=''){
 function metrics(list){
  const s=stats(list),previous=rows.filter(r=>r.created<=now()-period*86400&&r.created>now()-period*172800),prior=stats(previous)
  function compare(n){
-  if(!previous.length||n===0)return ''
+  if(prior.contact<10||s.contact<10||n===0)return ''
   const val=x=>[x.open,x.contact,x.res,parseFloat(x.rate),x.count*175,parseFloat(x.avg)][n]
   let delta=Math.round(10*(val(s)-val(prior)))/10
   if(!Number.isFinite(delta))return ''
@@ -303,14 +313,14 @@ function breakdown(list){
  return '<section class="card">'+head('Resolution breakdown',link('analytics','Details','arrow-up-right','textlink flex'))+'<div class="ring"><svg viewBox="0 0 160 160"><circle cx="80" cy="80" r="68" stroke="var(--soft)" stroke-width="16" fill="none"/>'+arcs+'</svg><div class="center"><b>'+total+'</b><small>Cases</small></div></div><div class="breakdown">'+parts.map(([s,c,n])=>'<div class="flex"><i class="dot '+c+'"></i><span class="grow">'+s+'</span><b>'+n+'</b><time>'+pct(n,total)+'</time></div>').join('')+'</div></section>'
 }
 function alerts(list){
- return list.map(r=>'<a class="line link" href="#/shipments/'+r.awb+'"><span class="avatar '+(priority(r)==='High'?'red':'amber')+'" style="color:var(--'+(priority(r)==='High'?'red':'amber')+')">'+icon(r.state==='Human'?'headset':r.state==='Waiting'?'clock-3':'triangle-alert',16)+'</span><div class="grow"><b>'+issue(r)+'</b><small>'+esc(r.awb+' · '+r.brand)+'</small></div>'+badge(priority(r),priority(r)==='High'?'red':'amber')+'<time>'+age(r.created)+'</time>'+icon('chevron-right',15)+'</a>').join('')||empty('No outstanding cases')
+ return list.map(r=>'<a class="line link" href="#/shipments/'+r.awb+'"><span class="avatar '+(priority(r)==='High'?'red':'amber')+'" style="color:var(--'+(priority(r)==='High'?'red':'amber')+')">'+icon(r.state==='Human'?'headset':r.state==='Waiting'?'clock-3':'triangle-alert',16)+'</span><div class="grow"><b>'+issue(r)+'</b><small>'+esc(r.awb+' · '+r.brand)+'</small></div>'+badge(priority(r),priority(r)==='High'?'red':'amber')+'<time>'+age(events(r).at(-1)?.[0]||r.created)+'</time>'+icon('chevron-right',15)+'</a>').join('')||empty('No outstanding cases')
 }
 function activity(list){
  let seen=new Set();return list.map(r=>{let e=events(r).at(-1),title=e?({Verified:'TMS verified · '+actions[r.action],Review:issue(r),Rescue:'Agent sent a message',Desk:'Operator replied',Customer:'Customer replied',Simulation:'Demo change recorded'}[e[1]]||e[2]):'Conversation started';return [r,title,e?.[0]||r.created]}).sort((a,b)=>b[2]-a[2]).filter(([,s])=>!seen.has(s)&&seen.add(s)).slice(0,5).map(([r,s,t])=>'<a class="feedline flex link" href="#/agent-activity/'+r.id+'"><span class="'+(tones[r.state]||'blue')+'">'+icon(handled(r)?'circle-check':r.state==='Human'?'headset':'message-square')+'</span><span class="grow clip">'+esc(s)+'<br><small>'+esc(r.brand+' · '+r.awb)+'</small></span><time>'+age(t)+'</time></a>').join('')||empty('No activity yet')
 }
 function overview(analytics=false){
  const list=rows.filter(r=>r.created>now()-period*86400),needs=attention().slice(0,5)
- return heading(analytics?'Recovery analytics':'Delivery Recovery Overview',analytics?'Compare recovery across brands, languages and failure reasons.':'Monitor failed deliveries, customer conversations, and AI-assisted recoveries in real time.',(demo?badge('Demo data','amber'):'')+btn('date','Last '+period+' days','calendar-days')+ib('refresh','refresh-cw','Refresh data'))+'<div class="stack">'+metrics(list)+'<div class="split">'+performanceChart(list)+breakdown(list)+'</div>'+(analytics?analyticsPanels(list):'<div class="split"><section class="card">'+head('Needs attention <COUNT>',link('shipments','View queue','arrow-right','textlink flex')).replace('&lt;COUNT&gt;','<span class="tag amber">'+attention().length+'</span>')+alerts(needs)+'</section><section class="card">'+head('Recent activity',link('agent-activity','View all','','textlink'))+activity(rows)+'</section></div>')+'<section class="card pad">'+fields({'Agent service':health?'Worker online':'Unavailable','TMS connection':demo?'Simulation':'No connection telemetry','Pending writes':String(rows.filter(r=>r.state==='Pending').length),'Last queue refresh':clock(last)})+'</section><small>Rescue rate counts reattempts and corrected addresses per contact. Savings are estimates. '+(demo?'Includes fictional cases when sample history is enabled.':'Final delivery requires courier confirmation.')+'</small></div>'
+ return heading(analytics?'Recovery analytics':'Delivery Recovery Overview',analytics?'Compare recovery across brands, languages and failure reasons.':'Monitor failed deliveries, customer conversations, and verified reattempts.',(demo?badge('Demo data','amber'):'')+btn('date','Last '+period+' days','calendar-days')+ib('refresh','refresh-cw','Refresh data'))+'<div class="stack">'+(demo?'<div class="bar card pad"><div><b>'+(prefs.history?'5 interactive cases + 45 fictional examples':'Interactive demo · 5 simulated shipments')+'</b><p>Demo outcomes are separate from live sandbox data.</p></div><div class="flex wrap">'+btn('samples',prefs.history?'Hide examples':'Show examples','boxes')+link('evidence','Sandbox feed','database','btn primary')+'</div></div>':'')+metrics(list)+'<div class="split">'+performanceChart(list)+breakdown(list)+'</div>'+(analytics?analyticsPanels(list):'<div class="split"><section class="card">'+head('Needs attention <COUNT>',link('shipments','View queue','arrow-right','textlink flex')).replace('&lt;COUNT&gt;','<span class="tag amber">'+attention().length+'</span>')+alerts(needs)+'</section><section class="card">'+head('Recent activity',link('agent-activity','View all','','textlink'))+activity(rows)+'</section></div>')+'<section class="card pad">'+fields({'Agent service':health?'Worker online':'Unavailable','TMS connection':demo?'Simulation':'No connection telemetry','Pending writes':String(rows.filter(r=>r.state==='Pending').length),'Last queue refresh':clock(last)})+'</section><small>Rescue rate counts confirmed reattempts per contact. Savings are estimates, not final deliveries. '+(demo?'Simulation only. See the sandbox feed for TMS data.':'Final delivery requires courier confirmation.')+'</small></div>'
 }
 
 const brands=()=>[...new Set(rows.map(r=>r.brand))].sort()
@@ -318,7 +328,7 @@ let filters={},sortKey='created',order=-1,pageNo=0,chosen=new Set(),hidden=local
 const columns={awb:'Shipment',brand:'Brand',reason:'NDR reason',lang:'Language',state:'Recovery status',owner:'Owner',created:'Age',priority:'Priority'}
 const owner=r=>r.state==='Human'?'Operator':openCase(r)?'Agent':'Closed'
 function queueRows(){
- return rows.filter(r=>(queueTab==='All'||queueTab==='Open'&&openCase(r)||queueTab==='Resolved'&&handled(r)||queueTab==='Needs review'&&['Human','Pending','Failed'].includes(r.state))&&Object.entries(filters).every(([k,v])=>!v||(k==='q'?[r.awb,r.brand].join(' ').toLowerCase().includes(v.toLowerCase()):k==='age'?r.created>=now()-Number(v)*86400:k==='from'||k==='to'?(k==='from'?r.created>=Date.parse(v)/1000:r.created<Date.parse(v)/1000+86400):({lang:langs[r.lang],reason:reasons[r.reason],owner:owner(r),state:state(r.state),priority:priority(r)}[k]||r[k])===v))).sort((a,b)=>String(value(a,sortKey)).localeCompare(String(value(b,sortKey)),undefined,{numeric:true})*order)
+ return rows.filter(r=>(queueTab==='All'||queueTab==='Open'&&openCase(r)||queueTab==='Resolved'&&handled(r)||queueTab==='Needs review'&&['Human','Pending','Failed'].includes(r.state))&&Object.entries(filters).every(([k,v])=>!v||(k==='q'?[r.awb,r.brand].join(' ').toLowerCase().includes(v.toLowerCase()):k==='age'?r.created>=now()-Number(v)*86400:k==='from'||k==='to'?(k==='from'?r.created>=Date.parse(v)/1000:r.created<Date.parse(v)/1000+86400):({lang:langs[r.lang],reason:reasons[r.reason],owner:owner(r),state:state(r.state),priority:priority(r)}[k]||r[k])===v))).sort((a,b)=>String(value(a,sortKey)).localeCompare(String(value(b,sortKey)),undefined,{numeric:true})*order||a.awb.localeCompare(b.awb))
 }
 function value(r,k){return ({reason:reasons[r.reason],owner:owner(r),priority:priority(r),lang:langs[r.lang],state:state(r.state)})[k]||r[k]||'—'}
 const download=(list,keys)=>{
@@ -340,7 +350,7 @@ function filterDialog(){
  dialog('Filter shipments','<form class="stack" id="filters"><div class="fields">'+Object.entries(sets).map(([k,vs])=>'<label>'+(columns[k]||'Within days')+'<select name="'+k+'"><option value="">Any</option>'+options(vs,filters[k])+'</select></label>').join('')+['from','to'].map(k=>'<label>'+k+' (UTC)<input type="date" name="'+k+'" value="'+esc(filters[k])+'"></label>').join('')+'</div><button class="primary">Apply filters</button></form>')
 }
 function timeline(r,inspect=false){
- return '<div class="stack">'+events(r).map(([t,k,v])=>'<div class="trace"><span class="avatar">'+icon(k==='Verified'?'check':k==='Error'?'triangle-alert':'dot',15)+'</span><details><summary><b>'+esc(k)+'</b> · '+esc(inspect&&['Customer','Desk','Rescue'].includes(k)?'Message hidden':v)+'</summary><small>'+date(t)+' · '+clock(t)+'</small>'+(inspect?'<pre>'+esc(JSON.stringify({event:k,shipment:r.awb,detail:['Customer','Rescue','Desk'].includes(k)?'[redacted]':v},null,2))+'</pre>':'')+'</details></div>').join('')+'</div>'
+ return '<div class="stack">'+events(r).map(([t,k,v])=>'<div class="trace"><span class="avatar">'+icon(k==='Verified'?'check':k==='Error'?'triangle-alert':'dot',15)+'</span><details><summary><b>'+esc(({Intent:'Action',Attempt:'Delivery system',System:'Update'}[k]||k))+'</b> · '+esc(inspect&&['Customer','Desk','Rescue'].includes(k)?'Message hidden':eventLabel(k,v))+'</summary><small>'+date(t)+' · '+clock(t)+'</small>'+(inspect?'<pre>'+esc(JSON.stringify({event:k,shipment:r.awb,detail:['Customer','Rescue','Desk'].includes(k)?'[redacted]':v},null,2))+'</pre>':'')+'</details></div>').join('')+'</div>'
 }
 function controls(r){
  if(r.sample)return badge('Read-only sample','muted')
@@ -362,7 +372,7 @@ function activityPage(){
 let filterInbox='All',chatEvents=[],sending=false
 function bubbles(log,customer=false){
  return log.map(([t,k,v])=>{
- if(!['Customer','Rescue','Desk'].includes(k))return customer?'':'<div class="center meta" style="margin-block:12px;overflow-wrap:anywhere">'+esc(k+' · '+v)+'</div>'
+ if(!['Customer','Rescue','Desk'].includes(k))return customer?'':'<div class="center meta" style="margin-block:12px;overflow-wrap:anywhere">'+esc(eventLabel(k,v))+'</div>'
  return '<div class="message '+((k==='Customer')===customer?'mine':'')+'"><small>'+({Customer:customer?'You':'Customer',Desk:'Operator',Rescue:'Dellivery Support'}[k])+' · '+clock(t)+'</small>'+esc(v)+'</div>'
  }).join('')
 }
@@ -385,7 +395,7 @@ async function readChat(){
  $('compose').style.display='none';$('suggest').textContent='You opted out of messages.';return
  }
  const tail=log.at(-1),confirmed=/Confirm with|पुष्टि करें|confirm karein|உறுதி செய்யவும்/.test(tail?.[2])
- let hints=confirmed?[/[ऀ-ॿ]/.test(tail[2])?'हाँ':/[஀-௿]/.test(tail[2])?'ஆம்':/karein/.test(tail[2])?'Haan':'Yes','No']:log.length===1?['Tomorrow morning','Pay online','Human agent']:[]
+ let hints=confirmed?[/[ऀ-ॿ]/.test(tail[2])?'हाँ':/[஀-௿]/.test(tail[2])?'ஆம்':/karein/.test(tail[2])?'Haan':'Yes','No']:log.length===1?['Today evening','Pay online','Human agent']:[]
  $('suggest').innerHTML=hints.map(s=>btn('suggest',s,'','',s)).join('')
  $('feed').scrollTop=$('feed').scrollHeight
 }
@@ -404,13 +414,13 @@ function analyticsPanels(list){
  return '<div class="trio">'+[['reason','Failure reason'],['lang','Language'],['brand','Brand']].map(([k,l])=>'<section class="card pad stack"><h2>Rescue by '+l.toLowerCase()+'</h2>'+[...new Set(list.map(r=>r[k]))].map(v=>{let s=stats(list.filter(x=>x[k]===v));return '<div><div class="bar"><span>'+esc(reasons[v]||langs[v]||v)+'</span><small>'+s.count+'/'+s.contact+' · '+s.rate+'</small></div><div class="progress" style="margin-top:8px"><div style="width:'+(parseFloat(s.rate)||0)+'%"></div></div></div>'}).join('')+'</section>').join('')+'</div><section class="card pad stack"><h2>Recovery economics</h2>'+fields({'Assumed cost per contact':'₹0.50','Estimated cost per rescue':stats(list).count?money(+(.5*stats(list).contact/stats(list).count).toFixed(2)):'No rescues','Estimated RTO saved':stats(list).cost,'Assumed return cost':'₹175'})+'<p>Estimates exclude staff and hosting. The desk does not receive final courier outcomes, so reattempt success is unavailable.</p></section>'
 }
 function brandPage(){
- if(!param)return heading('Brands','Compare shipment recovery and preview local policy drafts.')+'<div class="trio">'+brands().map(b=>{
+ if(!param)return heading('Brands','Manage server-side actions and greetings for this workspace.')+'<div class="trio">'+brands().map(b=>{
  let list=rows.filter(r=>r.brand===b),s=stats(list)
- return '<a class="card pad stack" href="#/brands/'+encodeURIComponent(b)+'"><div class="flex"><span class="avatar square">'+esc(initials(b))+'</span><h2 class="grow">'+esc(b)+'</h2>'+icon('arrow-up-right')+'</div>'+fields({'NDR volume':list.length,'Rescue rate':s.rate,Languages:[...new Set(list.map(r=>r.lang.toUpperCase()))].join(', '),Configuration:local('brand'+b)?'Draft saved':'View policy'})+'</a>'
+ return '<a class="card pad stack" href="#/brands/'+encodeURIComponent(b)+'"><div class="flex"><span class="avatar square">'+esc(initials(b))+'</span><h2 class="grow">'+esc(b)+'</h2>'+icon('arrow-up-right')+'</div>'+fields({'NDR volume':list.length,'Rescue rate':s.rate,Languages:[...new Set(list.map(r=>r.lang.toUpperCase()))].join(', '),Configuration:'View policy'})+'</a>'
  }).join('')+'</div>'
  if(!brands().includes(param))return empty('Brand unavailable')
- let d=local('brand'+param)||{tone:'Friendly',lang:prefs.language,actions:['Reattempt','Address correction','Prepaid','Return to origin'],hours:'09:00 – 18:00'}
- return heading(param,'Policy preview · Drafts are saved on this device only. They do not change server rules.',link('brands','All brands','arrow-left'))+'<div class="half"><form class="card stack pad" id="brandForm"><h2>Message preferences</h2><label>Tone<select name="tone">'+options(['Friendly','Formal','Concise'],d.tone)+'</select></label><label>Preferred language<select name="lang">'+options(Object.values(langs),d.lang)+'</select></label><label>Desk hours (IST)<input required name="hours" value="'+esc(d.hours)+'"></label><h3>Allowed actions</h3>'+['Reattempt','Address correction','Landmark collection','Prepaid','Return to origin'].map(a=>'<label class="flex"><input type="checkbox" name="actions" value="'+a+'" '+(d.actions.includes(a)?'checked':'')+'>'+a+'</label>').join('')+'<button class="primary">Save local draft</button></form><section class="stack card pad"><h2>Message preview</h2><div class="message" id="preview"></div><h3>Escalation</h3><p>One reminder, then desk review. Customers can opt out at any time.</p><small>Only a server administrator can apply policy changes.</small></section></div>'
+ let d=brandSettings||{tone:'Friendly',lang:prefs.language,actions:['Reattempt','Address correction','Prepaid','Return to origin'],hours:'09:00 – 18:00'}
+ return heading(param,'Changes apply to this workspace. Confirmation and opt-out safeguards always apply.',link('brands','All brands','arrow-left'))+'<div class="half"><form class="card stack pad" id="brandForm"><h2>Message preferences</h2><label>Tone<select name="tone">'+options(['Friendly','Formal','Concise'],d.tone)+'</select></label><label>Preferred language<select name="lang">'+options(Object.values(langs),d.lang)+'</select></label><label>Desk hours (IST)<input required name="hours" value="'+esc(d.hours)+'"></label><h3>Allowed actions</h3>'+['Reattempt','Address correction','Prepaid','Return to origin'].map(a=>'<label class="flex"><input type="checkbox" name="actions" value="'+a+'" '+(d.actions.includes(a)?'checked':'')+'>'+a+'</label>').join('')+'<button class="primary">Save policy</button></form><section class="stack card pad"><h2>Message preview</h2><div class="message" id="preview"></div><h3>Escalation</h3><p>One reminder, then desk review. Customers can opt out at any time.</p><small>Operator access is required. Desk hours are informational. Language is the opening default when no preference is recorded.</small></section></div>'
 }
 function preview(){
  if(!$('brandForm'))return
@@ -418,7 +428,7 @@ function preview(){
  $('preview').textContent=param+' · '+({English:['Hi! When can we try again?','Please confirm your preferred delivery time.','Next delivery time?'],Hindi:['नमस्ते! कब भेजें?','कृपया समय बताएं।','कब भेजें?'],Tamil:['வணக்கம்! எப்போது அனுப்பலாம்?','நேரத்தை குறிப்பிடவும்.','எப்போது?'],Hinglish:['Hi! Kab bhejein?','Delivery ka samay batayein.','Kab bhejein?']}[f.get('lang')][i])
 }
 function settings(){
- return heading('Workspace settings','Personal preferences are saved on this device.')+'<div class="half"><form class="card stack pad" id="settingsForm"><h2>Operator profile</h2><label>Display name<input required name="name" maxlength="40" value="'+esc(prefs.name)+'"></label><label>Appearance<select name="theme">'+options(['Dark','Light'],prefs.theme)+'</select></label><label>Default language for new brand drafts<select name="language">'+options(Object.values(langs),prefs.language)+'</select></label><label class="flex"><input type="checkbox" name="alerts" '+(prefs.alerts?'checked':'')+'>Show attention indicator</label>'+(demo?'<label class="flex"><input type="checkbox" name="history" '+(prefs.history?'checked':'')+'>Include 45 read-only sample shipments</label>':'')+'<button class="primary">Save preferences</button></form><div class="card pad stack"><h2>Connections and access</h2>'+fields({'Workspace':demo?'Demo':'Merchant desk','Role':'Operator','Worker':health?'Online':'Unavailable','TMS':demo?'Simulation only':'Server managed','Credentials':'Restricted','TMS rate limit':'30 requests/min/key'})+'<p>Usage and server credentials are unavailable to this browser.</p>'+btn('login','Switch account','user-round')+btn('logout','Sign out','log-out')+'</div></div>'
+ return heading('Workspace settings','Personal preferences are saved on this device.')+'<div class="half"><form class="card stack pad" id="settingsForm"><h2>Operator profile</h2><label>Display name<input required name="name" maxlength="40" value="'+esc(prefs.name)+'"></label><label>Appearance<select name="theme">'+options(['Dark','Light'],prefs.theme)+'</select></label><label>Default language for new brand policies<select name="language">'+options(Object.values(langs),prefs.language)+'</select></label><label class="flex"><input type="checkbox" name="alerts" '+(prefs.alerts?'checked':'')+'>Show attention indicator</label>'+(demo?'<label class="flex"><input type="checkbox" name="history" '+(prefs.history?'checked':'')+'>Include 45 read-only sample shipments</label>':'')+'<button class="primary">Save preferences</button></form><div class="card pad stack"><h2>Connections and access</h2>'+fields({'Workspace':demo?'Demo':'Merchant desk','Role':'Operator','Worker':health?'Online':'Unavailable','TMS':demo?'Simulation only':'Server managed','Credentials':'Restricted','TMS rate limit':'30 requests/min/key'})+'<p>Usage and server credentials are unavailable to this browser.</p>'+btn('login','Switch account','user-round')+btn('logout','Sign out','log-out')+'</div></div>'
 }
 const scenarios={
  'Reschedule':[['Tomorrow evening','Slot extracted','No change'],['Yes, correct','Customer confirmed','Reattempt requested'],['Request recorded','Readback matched','Rescheduled']],
@@ -432,8 +442,13 @@ function guide(){
  let log=scenarios[scenario].slice(0,step),done=log.length===scenarios[scenario].length
  return heading('Guided demo','Simulated steps only. No customer messages or TMS writes are sent.',badge('Simulation','amber'))+'<div class="stack"><div class="card pad bar"><select aria-label="Choose scenario" id="scenario">'+options(Object.keys(scenarios),scenario)+'</select><div class="flex"><small>'+step+' / '+scenarios[scenario].length+'</small>'+btn('reset','Reset','rotate-ccw')+btn('step',done?'Replay':step?'Next step':'Start demo',step?'arrow-right':'play','primary')+'</div></div><div class="trio">'+['Customer chat','Agent execution','Shipment state'].map((s,i)=>'<section class="card pad stack" style="min-height:280px"><h2>'+s+'</h2>'+(!step?'<p>'+['Awaiting customer','Ready to interpret','Delivery failed'][i]+'</p>':'')+log.map((a,j)=>a[i]?'<div class="'+(i?'line':'message')+'">'+(i?icon('circle-dot'):'')+esc(a[i])+'</div>':'').join('')+'</section>').join('')+'</div></div>'
 }
+function evidencePage(){
+ const f=feedSnapshot
+ return heading('Sandbox feed','Read-only TMS events from a dedicated sandbox tenant. Personal details are hidden.',btn('refresh','Refresh','refresh-cw'))+'<div class="split"><section class="card">'+head('Imported shipments',badge(f.last?f.count+' imported':'Awaiting sync',f.last?'green':'amber'))+'<div class="pad"><small>'+(f.last?'Last sync '+date(f.last)+' · '+clock(f.last)+' · Latest 20 records':'No live feed connected yet. No example records are shown here.')+'</small></div>'+f.shipments.map(r=>'<div class="line wrap"><div class="grow"><b>'+esc(r.brand)+' · '+esc(r.reference)+'</b><small>'+esc(reasons[r.reason]||r.reason)+' · '+esc(langs[r.language]||r.language)+'</small></div>'+status(r)+'</div>').join('')+'</section><div class="stack"><section class="card pad stack"><h2>Verify an evaluation</h2><p>Enter your own conversation ID to see the event sequence and verified action. No customer text, contact information or credentials are shown.</p><form id="auditForm" class="stack"><label>Private conversation ID<input type="password" name="id" autocomplete="off" required></label><button class="primary">Inspect outcome</button></form><div id="auditResult" aria-live="polite"></div></section><section class="card pad stack"><h2>Test evidence</h2><p>300 pilot chats replayed locally with simulated TMS actions. Address scoring checks the street, landmark, PIN and city. The replay is a regression check on known templates.</p><a class="textlink" href="https://github.com/dixitkeshav/dellivery-ndr-rescue/blob/main/docs/VERIFICATION.md" target="_blank" rel="noopener">Read verification report ↗</a></section></div></div>'
+}
 
-const pageMap={overview:()=>overview(),analytics:()=>overview(true),brands:brandPage,settings,demo:guide,shipments:queue,'agent-activity':activityPage}
+let brandSettings=null,feedSnapshot=null
+const pageMap={evidence:evidencePage,overview:()=>overview(),analytics:()=>overview(true),brands:brandPage,settings,demo:guide,shipments:queue,'agent-activity':activityPage}
 function theme(){document.documentElement.classList.toggle('light',prefs.theme==='Light')}
 function go(s){$('popup').close();if(location.hash==='#/'+s)render();else location.hash='/'+s}
 function safe(f){return async e=>{try{await f(e)}catch(err){console.error(err);toast(err.message);if($('live'))$('live').textContent='Offline'}}}
@@ -453,6 +468,8 @@ async function render(){
  shell()
  const r=param?find(param):(view==='conversations'&&find(active))||rows.find(r=>!r.sample&&openCase(r))||rows[0]
  active=r?.id||''
+ if(view==='brands'&&param){const config=await api('brand',{brand:param});if(n!==epoch)return;brandSettings=config.tone?config:null}
+ if(view==='evidence'){feedSnapshot=await api('feed');if(n!==epoch)return}
  let html
  if(view==='conversations'||(param&&['shipments','agent-activity'].includes(view))){
  if(r&&!r.sample){cache[r.id]=await api('detail',{id:r.id});if(n!==epoch)return}
@@ -483,6 +500,7 @@ document.addEventListener('click',safe(async e=>{
  const k=b.dataset.act,v=b.dataset.val,r=find(v)
  switch(k){
  case 'close':$('popup').close();break
+ case 'samples':prefs.history=!prefs.history;put('prefs',prefs);await sync();await render();break
  case 'enter':await signIn('demo');break
  case 'collapse':document.body.classList.toggle(innerWidth<=960?'open':'compact');break
  case 'profile':profile();break
@@ -533,7 +551,13 @@ document.addEventListener('submit',safe(async e=>{
  if(t.id==='compose')await sendMessage($('message').value)
  if(t.id==='filters'){filters={...o,q:filters.q||''};pageNo=0;await render()}
  if(t.id==='settingsForm'){prefs={...o,alerts:f.has('alerts'),history:f.has('history')};put('prefs',prefs);await sync();await render();toast('Preferences saved')}
- if(t.id==='brandForm'){put('brand'+param,{...o,actions:f.getAll('actions')});toast('Saved as a local draft')}
+ if(t.id==='brandForm'){await api('brand-save',{brand:param,settings:JSON.stringify({...o,actions:f.getAll('actions')})});cache={};toast('Server policy saved')}
+ if(t.id==='auditForm'){
+ $('auditResult').textContent='Checking…'
+ try{const x=await api('audit',{id:o.id.trim()})
+ $('auditResult').innerHTML='<div class="stack">'+fields({Outcome:actions[x.outcome]||state(x.state),Language:langs[x.language]})+x.events.map(([at,k,v])=>'<div class="line">'+clock(at)+' · '+esc(v?eventLabel(k,v):k)+'</div>').join('')+'</div>'}
+ catch{$('auditResult').textContent='No accessible conversation. Check the ID.'}
+ }
 }))
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&$('page')){e.preventDefault();document.querySelector('[data-act=global]').click()}if(e.key==='Escape')document.body.classList.remove('open')})
 for(let event of ['mouseover','focusin'])document.addEventListener(event,e=>{

@@ -1,10 +1,33 @@
-# Rescue pilot decision
-The Gurugram desk has 40 people calling from spreadsheets and reaching about 35% of customers. By then a parcel may already be returning, costing the brand ₹150–200. Customers need a low-friction correction in their language. Agents need the transcript and control. Ritu needs a four-week comparison of recovery and cost.
+# Dellivery Rescue pilot
 
-## Pilot v1.1
-All 2,000 distinct AWBs are COD. Dec 11–16 UTC attempts include 757 unreachable, 462 address issues, 270 future delivery requests, 266 refusals and 245 cash issues. Each row carries ndr_id, awb, brand, reason_code, courier_remark, attempt_no, attempted_at, payment_mode, cod_amount, customer, address and items. No final status. Preferred language is Hindi 675, English 452, Tamil 260 and unknown 613. Start unknown in English and adapt to replies.
-The 300 labeled chats include English 94, Hinglish 88, Hindi 69 and Tamil 49. Expected outcomes include 97 retries, 55 address fixes (including corrected PINs), 31 prepaid, 26 returns, 21 silent, 20 abusive, 18 unrelated, 17 bargaining and 15 opt-outs. Silence gets one reminder then desk review. A denial can be a family order, so confirm before return.
+## Why the desk needs a faster first response
 
-## Measurement
-Target first chat within 30 minutes of failure. Count contacted by opener recorded, resolved by verified business change, rescued by verified non-return change divided by contacted, median resolution from opener to verification. These are workflow proxies. For mature pilot cohorts compare returned / all pilot shipments (31% to below 24%), delivered on retry / retries attempted (above 70%), median resolution below two hours and total chat, staff and infrastructure spend / confirmed recovered deliveries (review above ₹10). Final courier outcomes require downstream data.
-Scope covers simulated chat and sandbox mutations. Exclude actual payments, WhatsApp dispatch, refunds and voice. Risks include dropped notifications, duplicate dispatch, exposed addresses, ambiguous dates and opt-outs.
+About 18% of COD orders fail on the first attempt. In Gurugram, 40 operators call customers from spreadsheets. They reach about 35%, sometimes after the courier has started the return. Each return costs the brand ₹150–200.
+
+Customers need a quick way to correct an address or choose a delivery time in their language. Operators need the conversation, the courier record and a way to intervene. The operations lead needs to know whether more parcels actually arrive.
+
+## Four-week scorecard
+
+| Measure | Baseline | Target | How to measure |
+|---|---|---|---|
+| Return to origin | 31% | Below 24% | Returned shipments divided by all mature pilot shipments |
+| Reattempt success | Not supplied | Above 70% | Delivered on retry divided by attempted retries |
+| Median resolution | Not supplied | Under two hours | Median time from opening message to verified outcome |
+| Time to first contact | Not supplied | Within 30 minutes | Time from failure to first outreach |
+
+The TMS pilot lacks final delivery outcomes. The dashboard therefore reports a booking proxy. A rescue requires a verified reattempt. An address change alone leaves the case open. Divide rescues by recorded openers for the displayed rate. The simulation estimates savings at ₹175 per booking. Finance should track actual staff, messaging and infrastructure costs divided by confirmed recovered deliveries and investigate a cost above ₹10 each.
+
+## What the pilot contains
+
+The December 11–16 data contains 2,000 distinct COD shipments. The failure reasons are unreachable customer (757), address issue (462), later delivery requested (270), refusal (266) and cash unavailable (245). Language preferences are Hindi (675), English (452), Tamil (260) and missing (613). Start in the configured default and adapt to the reply.
+
+The 300 labeled chats cover English (94), Hinglish (88), Hindi (69) and Tamil (49). They include 97 reattempts, 55 address fixes, 31 payment changes, 26 returns, 21 silent customers, 20 abusive messages, 18 unrelated questions, 17 requests for concessions and 15 opt-outs.
+
+## Workflow and boundaries
+
+1. Import failed deliveries. Ask a question specific to the reason.
+2. Collect corrections across turns. Check PIN serviceability and scheduling rules. Ask for explicit confirmation before each change.
+3. Read the shipment back before reporting success. After an address fix, ask for a slot. Hand unresolved cases to the desk.
+4. Send one reminder after silence. Suppress outreach on STOP. Never infer a return from silence or abuse.
+
+The pilot uses simulated customer chat and a sandbox courier API. Real WhatsApp dispatch, payments, voice and final delivery tracking are outside the tested workflow. Check delayed reminders, duplicate writes, disputed slots and privacy incidents daily.

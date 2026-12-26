@@ -1,7 +1,7 @@
 let filterInbox='All',chatEvents=[],sending=false
 function bubbles(log,customer=false){
  return log.map(([t,k,v])=>{
- if(!['Customer','Rescue','Desk'].includes(k))return customer?'':'<div class="center meta" style="margin-block:12px;overflow-wrap:anywhere">'+esc(k+' · '+v)+'</div>'
+ if(!['Customer','Rescue','Desk'].includes(k))return customer?'':'<div class="center meta" style="margin-block:12px;overflow-wrap:anywhere">'+esc(eventLabel(k,v))+'</div>'
  return '<div class="message '+((k==='Customer')===customer?'mine':'')+'"><small>'+({Customer:customer?'You':'Customer',Desk:'Operator',Rescue:'Dellivery Support'}[k])+' · '+clock(t)+'</small>'+esc(v)+'</div>'
  }).join('')
 }
@@ -24,7 +24,7 @@ async function readChat(){
  $('compose').style.display='none';$('suggest').textContent='You opted out of messages.';return
  }
  const tail=log.at(-1),confirmed=/Confirm with|पुष्टि करें|confirm karein|உறுதி செய்யவும்/.test(tail?.[2])
- let hints=confirmed?[/[ऀ-ॿ]/.test(tail[2])?'हाँ':/[஀-௿]/.test(tail[2])?'ஆம்':/karein/.test(tail[2])?'Haan':'Yes','No']:log.length===1?['Tomorrow morning','Pay online','Human agent']:[]
+ let hints=confirmed?[/[ऀ-ॿ]/.test(tail[2])?'हाँ':/[஀-௿]/.test(tail[2])?'ஆம்':/karein/.test(tail[2])?'Haan':'Yes','No']:log.length===1?['Today evening','Pay online','Human agent']:[]
  $('suggest').innerHTML=hints.map(s=>btn('suggest',s,'','',s)).join('')
  $('feed').scrollTop=$('feed').scrollHeight
 }
