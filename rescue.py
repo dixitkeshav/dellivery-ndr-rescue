@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, date, timezone
 from language import schedule, friendly, address_turn, classify, cities_re
 import workspace as ws
 import storage
+import voice
 from tms import Client, NDR, Conversation
 from collections import defaultdict
 
@@ -562,6 +563,30 @@ def apply_suppression(c):
         save(c)
 
 
+def trial_followup(c):
+    if voice.trial_request(c, time.time()) is None:
+        return
+    try:
+        shipment = Client(c["key"], api).shipment(c["awb"])
+    except (OSError, ValueError):
+        return
+    if shipment.get("opted_out") is True:
+        suppress(c["contact"])
+        apply_suppression(c)
+        return
+    if shipment.get("status") != "NDR" or shipment.get("opted_out") is not False:
+        return
+    req = voice.trial_request(c, time.time())
+    if req is None:
+        return
+    c["voice_attempt"] = int(time.time())
+    c["state"] = "Human"
+    event(c, "Voice", "Trial reserved • no automatic retry")
+    save(c)
+    if not blocked(c["contact"]):
+        event(c, "Voice", voice.dispatch(req))
+
+
 def tick(c):
     apply_suppression(c)
     if (
@@ -597,6 +622,9 @@ def tick(c):
         )
         c["reminded"] = int(time.time())
     elif c.get("reminded") and time.time() - c["reminded"] >= delay:
+        trial_followup(c)
+        if c["state"] == "Stopped":
+            return
         c["state"] = "Human"
         event(c, "System", "No reply • desk review")
     else:

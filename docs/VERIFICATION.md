@@ -1,3 +1,13 @@
+## December 27 IST — sandbox recovery and voice trial
+
+A fresh tenant returned HTTP 201. With separate synthetic contacts, the deployed evaluator produced verified reattempt, return, prepaid pending, opt-out and address changes. Each shipment had exactly one additional timeline event. The address matched all four fields and a separate customer confirmation added exactly one reattempt. This is evidence of recovery at test time. Retry and reconciliation remain necessary.
+
+To repeat with a disposable new tenant, set EVAL_URL to the deployed origin and run `python live.py /private/path/to/tenant.key`. This mutates five test shipments. Do not reuse the private feed key.
+
+Exotel trial configuration belongs only in server secrets. VOICE_TRIAL defaults off. A private TMS_KEY deployment with the public sandbox feed disabled requires EXOTEL_CONFIG and an operator-supplied VOICE_GRANT JSON object with case (internal conversation ID), phone (verified Indian mobile in international format), caller (approved ExoPhone), flow (reviewed numeric app ID as a string), language (matching conversation), expires (Unix seconds within 24 hours) and consent (boolean true only after documented permission). Remove the grant after testing. Never use real contacts from a sandbox. No user-facing control can enable dialing.
+
+The worker rechecks the shipment and contact suppression before dispatch. The durable reservation hands off to a human before the provider request. A timeout never triggers automatic redial. Provider acceptance cannot confirm an answer, delivery change or rescue. Tests use mocks. No live call was placed.
+
 # December 26 regression review
 
 **42 automated tests passed.** Run `python -m unittest -v` after installing requirements-dev.txt. The earlier December 23 results below describe an older deployment. They do not establish that the sandbox accepted writes on December 26.
@@ -25,7 +35,7 @@ The old replay omitted city. This version checks street, landmark, city and PIN,
 - Forty-eight independent simulated sessions completed 288 API requests. A slow tenant did not block a second tenant. This does not override the sandbox's own 30 requests per minute per key.
 - An accelerated local worker imported 50 actual sandbox records. Each observed silent conversation received one opener and one reminder before handoff. The public feed excludes credentials, direct conversation links, customer text and full AWBs.
 - Browser tests cover the five-case default, optional history, GitHub link, policy persistence, filters, laptop table width, mobile chat, operator takeover and STOP.
-- On December 26 sandbox GET requests worked. POST tenant creation returned INTERNAL. Reattempt and address writes each received three HTTP 500 responses, with no corresponding shipment change on independent GET. The application retained Pending. Live mutation success remains unverified for this release.
+- On December 26 sandbox GET requests worked. POST tenant creation returned INTERNAL. Reattempt and address writes each received three HTTP 500 responses, with no corresponding shipment change on independent GET. The application retained Pending. The next live verification is recorded above.
 - STOP remains contact-wide per tenant. Reusing a sandbox phone after STOP can yield an empty opening. Use separate test identities for independent consent scenarios. Unverified delivery claims go to human review.
 
 # Acceptance record · 23 December 2026

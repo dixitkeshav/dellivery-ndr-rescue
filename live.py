@@ -23,6 +23,22 @@ def post(path, b):
     )
 
 
+# Select unrelated contacts so contact-wide STOP cannot suppress another test.
+selected = []
+if len(sys.argv) == 2:
+    rows = r.page(key)["data"]
+    used = set()
+    for j in range(5):
+        row = next(
+            row
+            for row in rows
+            if row["customer"].get("phone")
+            and r.contact_id(key, row["customer"]["phone"]) not in used
+            and (j != 2 or row.get("payment_mode") == "COD")
+        )
+        used.add(r.contact_id(key, row["customer"]["phone"]))
+        selected.append(row["awb"])
+
 for i, (msg, action) in enumerate(
     [
         (
@@ -38,9 +54,9 @@ for i, (msg, action) in enumerate(
         ("STOP", "opt-out"),
         ("House 7, Hill Road, near City Mall, Pune, 411021", "address"),
     ],
-    int(sys.argv[2]),
+    0 if selected else int(sys.argv[2]),
 ):
-    a = sys.argv[3] + str(i).zfill(3)
+    a = selected[i] if selected else sys.argv[3] + str(i).zfill(3)
     x = post("", dict(awb=a, tms_api_key=key))
     assert set(x) == {"conversation_id", "messages"} and list(x["messages"][0]) == [
         "text"

@@ -27,12 +27,15 @@ Export environment variables from .env.example in the shell. Use a strong privat
 With a fresh local demo running, ui_check.py uses an existing Playwright and Chrome installation. live.py mutates five consecutive disposable sandbox shipments. Run a separate server with ENABLE_EVAL=1 PORT=8041 and pass a private key file path, starting suffix number and AWB prefix to live.py. Use fresh suffixes. The test sends a separately confirmed slot after the address correction.
 
 ## Evidence and boundaries
-42 automated tests passed. The [replay and incident report](docs/VERIFICATION.md) covers 300 known pilot conversations, including all four address fields. The local TMS simulator checks the actual proposals and readback path. The last full live success was December 25. On December 26 the upstream sandbox returned HTTP 500 on new tenant creation and write attempts. The app leaves unverified actions pending.
+54 automated tests passed. The [replay and incident report](docs/VERIFICATION.md) covers 300 known pilot conversations, including all four address fields. The local TMS simulator checks the actual proposals and readback path. The sandbox recovered after the December 26 HTTP 500 incident. All five operations passed live readback on December 27 IST. The app leaves unverified actions pending.
 
 The dashboard counts only reattempts in the rescue numerator. An address edit alone is still open, and a prepaid request is not proof of payment. Confirmed bookings are a proxy until the courier supplies final delivery data. See [free database migration safeguards](docs/MIGRATION.md).
 
 The public instance runs on free Render hosting with a sleeping web process and expiring database. Keep DATA_KEY private. Local runs generate a companion key file. Configure BRAND_TOKENS as a JSON object mapping brand to operator token. BRAND_RULES maps a brand to optional greeting, languages and actions arrays, for example `{"Plum":{"greeting":"Hello from Plum","languages":["en","hi"],"actions":["address","reattempt"]}}`. STOP always takes precedence. For normalized callbacks, POST a JSON object containing awb to /webhook with X-Webhook-Token matching WEBHOOK_TOKEN. Use TMS_KEY for a private desk. The published read-only feed requires SANDBOX_FEED=1 with a separate sandbox credential SANDBOX_FEED_KEY. The public feed is disabled for private TMS_KEY deployments. Never put production credentials in the sandbox setting.
 The parser supports common language templates and explicit city labels. Unsupported requests need a person. See [architecture](ARCHITECTURE.md) for limits. No external generative model, voice calls, WhatsApp dispatch or billing.
+## Exotel trial
+Voice is disabled by default. The server can request one Exotel flow for a specific private desk case after the unanswered reminder. Demo, sandbox feed and evaluator sessions are excluded. Authentication and simulated dispatch have been tested. Phone verification, a reviewed provider flow and an authorized live test remain outstanding. See [verification](docs/VERIFICATION.md).
+
 ## Evaluator example
 Set ENABLE_EVAL=1 when self-hosting. Use a fresh sandbox AWB.
 
