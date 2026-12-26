@@ -1,12 +1,20 @@
+## Interactive Exotel acceptance
+
+One explicitly approved trial call used one free credit. An isolated synthetic NDR with simulated shipment lookup and accelerated reminder timing executed the worker’s unanswered-reminder path. Exotel Gather collected key 1. Passthru reached the local callback over a temporary HTTPS tunnel and received HTTP 200. The stored state became Confirming. No real shipment changed. The tunnel was closed and the one-use process exited. The operator account and credentials are excluded from this report.
+
+Configure a single-digit Gather prompt, then synchronous Passthru GET to `/voice/response?proof=<fresh callback token>` with the same token in VOICE_GRANT. Restrict request logs since provider queries can contain personal data and credentials. Only acknowledge receipt on HTTP 200. The trial flow has been returned to the bare Render path with no active token. Use a fresh grant and explicitly approved recipient for each test.
+
+The response window lasts at most five minutes. Key 1 proposes the next valid morning for separate confirmation. Key 2 requests a human. Key 9 immediately suppresses contact locally and schedules opt-out reconciliation. Keys 2 and 9, duplicate callbacks, timeouts, late replies and invalid identifiers were tested locally without additional calls. The public demo and evaluator cannot dial.
+
 ## December 27 IST — sandbox recovery and voice trial
 
 A fresh tenant returned HTTP 201. With separate synthetic contacts, the deployed evaluator produced verified reattempt, return, prepaid pending, opt-out and address changes. Each shipment had exactly one additional timeline event. The address matched all four fields and a separate customer confirmation added exactly one reattempt. This is evidence of recovery at test time. Retry and reconciliation remain necessary.
 
 To repeat with a disposable new tenant, set EVAL_URL to the deployed origin and run `python live.py /private/path/to/tenant.key`. This mutates five test shipments. Do not reuse the private feed key.
 
-Exotel trial configuration belongs only in server secrets. VOICE_TRIAL defaults off. A private TMS_KEY deployment with the public sandbox feed disabled requires EXOTEL_CONFIG and an operator-supplied VOICE_GRANT JSON object with case (internal conversation ID), phone (verified Indian mobile in international format), caller (approved ExoPhone), flow (reviewed numeric app ID as a string), language (matching conversation), expires (Unix seconds within 24 hours) and consent (boolean true only after documented permission). Remove the grant after testing. Never use real contacts from a sandbox. No user-facing control can enable dialing.
+Exotel trial configuration belongs only in server secrets. VOICE_TRIAL defaults off. A private TMS_KEY deployment with the public sandbox feed disabled requires EXOTEL_CONFIG and an operator-supplied VOICE_GRANT JSON object with case (internal conversation ID), phone (verified Indian mobile in international format), caller (approved ExoPhone), flow (reviewed numeric app ID as a string), language (matching conversation), expires (Unix seconds within 24 hours), callback (a random single-use URL-safe token of 32–100 characters) and consent (boolean true only after documented permission). Remove the grant after testing. Never use real contacts from a sandbox. No user-facing control can enable dialing.
 
-The worker rechecks the shipment and contact suppression before dispatch. The durable reservation hands off to a human before the provider request. A timeout never triggers automatic redial. Provider acceptance cannot confirm an answer, delivery change or rescue. Tests use mocks. No live call was placed.
+The worker rechecks the shipment and contact suppression before dispatch. The durable reservation hands off to a human before the provider request. A timeout never triggers automatic redial. Provider acceptance cannot confirm an answer, delivery change or rescue. The callback stores a keyed digest of the provider call ID. The public sandbox does not dial.
 
 # December 26 regression review
 

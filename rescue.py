@@ -584,7 +584,13 @@ def trial_followup(c):
     event(c, "Voice", "Trial reserved • no automatic retry")
     save(c)
     if not blocked(c["contact"]):
-        event(c, "Voice", voice.dispatch(req))
+        sid = voice.dispatch(req)
+        if sid:
+            c["voice_sid"] = storage.digest(sid)
+            event(c, "Voice", "Request accepted • answer unconfirmed")
+        else:
+            event(c, "Voice", "Call unverified • do not redial")
+        save(c)
 
 
 def tick(c):
@@ -627,6 +633,8 @@ def tick(c):
             return
         c["state"] = "Human"
         event(c, "System", "No reply • desk review")
+        if c.get("voice_sid"):
+            c["voice_event_count"] = len(c["events"])
     else:
         return
     save(c)

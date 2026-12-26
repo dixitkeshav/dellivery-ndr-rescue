@@ -1,6 +1,6 @@
 # Dellivery NDR Rescue — Build & Verification Tracker
 
-**Status:** 70 of 74 have historical test evidence. P03, P09, B05 and B06 remain open.
+**Status:** 71 of 74 have historical test evidence. P03, P09 and B06 remain open.
 
 **December 27 IST recovery check** — Fresh sandbox tenant creation and all five evaluator writes passed. Address correction was followed by one confirmed reattempt. See [verification](VERIFICATION.md).
 **Deadline:** Sunday, 27 December 2026, 11:59 PM IST.  
@@ -96,7 +96,7 @@
 - [x] B02 Serviceability check with TMS pincode endpoint (bonus). — test_invalid and sandbox serviceability checks for 110016 and 999999
 - [x] B03 Native Hindi and Tamil script responses (bonus). — replay.py and opener inspection, four language templates
 - [x] B04 ₹ cost per rescued shipment using disclosed assumptions (G1). — browser_test.py verified ₹2.50 for five contacts with one rescue under ₹0.50/contact assumption
-- [ ] B05 Optional outbound voice flow for customers who don't reply, with consent/opt-out protections (bonus).
+- [x] B05 Optional outbound voice flow for customers who don't reply, with consent/opt-out protections (bonus).
 - [ ] B06 Further product differentiators; decide only after mandatory acceptance tests pass.
 
 ## Completion log
@@ -110,7 +110,7 @@
 ## Remaining gates
 - P03 passed fresh-browser and responsive checks. Free database expiration precedes January 31 and sleep interrupts timers.
 - P09 requires owner approval before irreversible competition submission.
-- B05 has a disabled Exotel trial adapter and simulated safety tests. Live phone verification, an approved flow, consent evidence and call acceptance remain outstanding.
+- B05 passed one consented Exotel call on an isolated synthetic shipment. Key 1 returned Confirming via the live callback. See docs/VERIFICATION.md and test_voice.py for opt-out and no-redial tests.
 - B06 stays deferred until the mandatory availability gate passes.
 
 ## Architecture decision

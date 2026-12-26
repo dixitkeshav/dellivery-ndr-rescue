@@ -30,6 +30,10 @@ def application(e, start):
         return [body]
 
     path = e["PATH_INFO"]
+    if path == "/voice/response":
+        from ivr import application as respond
+
+        return respond(e, start)
     if e["REQUEST_METHOD"] in ("GET", "HEAD"):
         if path == "/health":
             ready = r.worker_check > 0 and time.monotonic() - r.worker_check < 180

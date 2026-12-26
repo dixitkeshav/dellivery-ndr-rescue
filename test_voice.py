@@ -57,6 +57,7 @@ class Trial(unittest.TestCase):
             flow="123",
             language="en",
             consent=True,
+            callback="t" * 40,
             expires=2000,
         )
         env = patch.dict(
@@ -86,6 +87,7 @@ class Trial(unittest.TestCase):
             self.assertIsNone(voice.trial_request(dict(self.c, **change), 1000))
         for change in [
             dict(consent=False),
+            dict(callback=""),
             dict(expires=900),
             dict(phone="+919000000001"),
             dict(case="other"),
@@ -130,3 +132,91 @@ class Trial(unittest.TestCase):
             self.r.tick(self.c)
             stop.assert_called_once()
             dial.assert_not_called()
+
+    def respond(self, digit, **kw):
+        import ivr
+        from urllib.parse import urlencode
+
+        proof = "t" * 40
+        fields = dict(CallSid="fixture", digits=digit, proof=proof)
+        fields.update(kw)
+        start = MagicMock()
+        with (
+            patch.dict(
+                os.environ, VOICE_GRANT=json.dumps(dict(self.grant, callback=proof))
+            ),
+            patch.object(ivr.time, "time", return_value=1000),
+        ):
+            ivr.application(
+                dict(
+                    REQUEST_METHOD="GET",
+                    PATH_INFO="/voice/response",
+                    QUERY_STRING=urlencode(fields),
+                ),
+                start,
+            )
+        return start.call_args.args[0]
+
+    def reserved(self):
+        self.c.update(
+            state="Human",
+            voice_sid=self.r.storage.digest("fixture"),
+            voice_attempt=950,
+            reason="CUSTOMER_NOT_REACHABLE",
+        )
+        self.r.event(self.c, "System", "No reply • desk review")
+        self.c["voice_event_count"] = len(self.c["events"])
+        self.r.save(self.c)
+
+    def test_morning(self):
+        self.reserved()
+        with patch.object(self.r, "api") as api:
+            self.assertEqual(self.respond('"1"'), "200 OK")
+            self.assertEqual(self.respond("1"), "200 OK")
+            self.assertEqual(self.respond("2"), "403 Forbidden")
+            c = self.r.load(self.c["id"])
+            self.assertEqual(c["state"], "Confirming")
+            self.assertEqual(c["proposal"][1]["slot"], "morning")
+            api.assert_not_called()
+
+    def test_person(self):
+        self.reserved()
+        self.assertEqual(self.respond("2"), "200 OK")
+        self.assertEqual(self.r.load(self.c["id"])["state"], "Human")
+
+    def test_bad_callback(self):
+        self.reserved()
+        for params in [dict(proof="bad"), dict(CallSid="other")]:
+            self.assertEqual(self.respond("9", **params), "403 Forbidden")
+        self.assertEqual(self.respond("7"), "403 Forbidden")
+        self.assertNotIn("voice_choice", self.r.load(self.c["id"]))
+
+    def test_voice_stop(self):
+        self.reserved()
+        with patch.object(self.r, "suppress") as stop:
+            self.assertEqual(self.respond("9"), "200 OK")
+            stop.assert_called_once()
+            self.assertEqual(self.r.load(self.c["id"])["state"], "Stopped")
+
+    def test_worker_to_keypad(self):
+        with (
+            patch.object(self.r.time, "time", return_value=1000),
+            patch.object(
+                self.r, "api", return_value=dict(status="NDR", opted_out=False)
+            ),
+            patch.object(voice, "dispatch", return_value="fixture") as dial,
+        ):
+            self.r.tick(self.c)
+            self.assertEqual(self.respond("2"), "200 OK")
+            self.r.tick(self.r.load(self.c["id"]))
+            dial.assert_called_once()
+            self.assertEqual(self.r.load(self.c["id"])["voice_choice"], "2")
+
+    def test_late_response(self):
+        self.reserved()
+        self.r.event(self.c, "Desk", "Handling this")
+        self.r.save(self.c)
+        self.assertEqual(self.respond("1"), "403 Forbidden")
+        self.c["voice_attempt"] = 500
+        self.r.save(self.c)
+        self.assertEqual(self.respond("9"), "403 Forbidden")

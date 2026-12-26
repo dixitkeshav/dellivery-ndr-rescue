@@ -1,4 +1,4 @@
-"""Check Exotel access without dialing, following redirects or storing call records."""
+"""Exotel authentication and single-use voice trial."""
 
 import base64
 import json
@@ -76,6 +76,7 @@ def trial_request(c, now):
         host = config["host"]
         if (
             grant["consent"] is not True
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32,100}", grant.get("callback", ""))
             or grant["case"] != c["id"]
             or grant["language"] != c["lang"]
             or not now < int(grant["expires"]) <= now + 86400
@@ -116,7 +117,7 @@ def dispatch(req):
         with request.build_opener(NoRedirect()).open(req, timeout=8) as response:
             data = json.load(response)
             if response.status in (200, 201) and data.get("Call", {}).get("Sid"):
-                return "Request accepted • answer unconfirmed"
+                return str(data["Call"]["Sid"])
     except (ValueError, OSError, AttributeError, TypeError):
         pass
-    return "Call unverified • do not redial"
+    return None
