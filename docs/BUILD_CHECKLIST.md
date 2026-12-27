@@ -1,6 +1,6 @@
 # Dellivery NDR Rescue — Build & Verification Tracker
 
-**Status:** 73 of 74 have test evidence. P09 remains open.
+**Status:** 74 of 74 have verification evidence. Competition review is pending.
 
 **December 27 IST recovery check** — Fresh sandbox tenant creation and all five evaluator writes passed. Address correction was followed by one confirmed reattempt. See [verification](VERIFICATION.md).
 **Deadline:** Sunday, 27 December 2026, 11:59 PM IST.  
@@ -89,7 +89,7 @@
 - [x] P06 `docs/discovery.md` remains within 2 pages and aligns with implementation. — docs/discovery.md reviewed against brief, kickoff and replay
 - [x] P07 Public repo with appropriate creation time, meaningful commits across days, no secrets in repo **or history**. — [Public main](https://github.com/dixitkeshav/dellivery-ndr-rescue/commits/main) created Dec 23, commits Dec 22–23, known-key and credential signature scan
 - [x] P08 Write and rehearse 3-line submission, incorrect-reschedule role play, scope trade-offs, week-1 metrics. — [Walkthrough](submission.md), browser_test.py and test_rehearsal
-- [ ] P09 Submit repo URL + live URL + 3-line explanation before deadline (links lock on submission).
+- [x] P09 Submit repo URL + live URL + 3-line explanation before deadline (links lock on submission).
 
 ## P8 — Optional after core success (G2, bonus +30 possible)
 - [x] B01 Per-brand tone, languages and allowed actions (G2). — test_policy covers custom greeting, configured language and blocked return
@@ -109,7 +109,7 @@
 
 ## Remaining gates
 - P03 passed fresh-browser and responsive checks. Render reports expiry January 22 at 07:38 UTC. The tested fallback allows new public test sessions after expiry. Existing sessions and stored history will be unavailable if Render suspends the database. No records have been transferred to Neon.
-- P09 requires owner approval before irreversible competition submission.
+- P09 verified on India AI Open, 27 December 2026 at 12:42 PM IST. The portal confirmed submission and locked both links. The required walkthrough opens after review.
 - B05 passed one consented Exotel call on an isolated synthetic shipment. Key 1 returned Confirming via the live callback. See docs/VERIFICATION.md and test_voice.py for opt-out and no-redial tests.
 - B06 export omits addresses, tracking numbers and phone numbers. Simulated appointments carry a demo label.
 
