@@ -3,6 +3,10 @@ A multilingual delivery recovery pilot with a simulated customer chat, a live de
 
 [Open the live simulation](https://dellivery-rescue-ops-jajj.onrender.com/) with token `demo`. Each browser session has separate fictional orders. Use fictional details only. The same URL accepts the evaluator API. See [test evidence and availability limits](docs/VERIFICATION.md).
 
+## Project leadership
+
+**Keshav Dixit** planned the project and designed the end-to-end architecture. He set the priorities for customer recovery, TMS verification and operator takeover, and chose the hosting and data privacy constraints. [AI usage](#ai-usage) describes how Codex supported the build.
+
 ## Local demo
 Run from this directory.
 
@@ -51,7 +55,9 @@ POST /api/eval/conversations/<id>/messages
 
 Send the explicit confirmation to the same message URL. STOP returns an empty messages array.
 ## AI usage
-Codex inspected pilot fixtures, authored code, tests and documentation, and used Figma to lay out the queue. A local character-trigram nearest-example classifier routes unfamiliar greetings, address, human-support and received-parcel wording. It skips numbers, email-like strings and long messages. Rules control all writes. No prompts, transcripts or credentials are sent to external model providers.
+**Development.** Under Keshav’s direction, Codex inspected the pilot data, implemented the application, used Figma for the operator queue, wrote documentation, ran automated and live sandbox tests, and assisted with deployment.
+
+**Runtime.** A local character-trigram nearest-example classifier routes unfamiliar greetings, address, human-support and received-parcel wording. It skips numbers, email-like strings and long messages. Rules control all writes. No prompts, transcripts or credentials are sent to external model providers.
 
 ## Customer calendar
 After a verified reattempt, customer chat offers a private calendar file for the retry date. The chosen slot appears in the title in India time. No exact arrival time is promised. Demo entries are marked as simulated. The download stays on the device.

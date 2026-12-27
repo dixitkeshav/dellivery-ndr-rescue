@@ -1,4 +1,7 @@
 # Rescue architecture
+
+Keshav Dixit planned the project and designed the end-to-end architecture, from the first failed delivery event through customer confirmation, TMS verification and operator review. Codex assisted with [implementation and testing](README.md#ai-usage).
+
 ```
 Customer capability link ─┐
 Operator token ───────────┼─ Waitress → route → policy → confirmed intent → TMS
