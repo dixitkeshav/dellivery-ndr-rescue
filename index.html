@@ -465,7 +465,7 @@ function evidencePage(){
  return heading('Sandbox feed','Read-only TMS events from a dedicated sandbox tenant. Personal details are hidden.',btn('refresh','Refresh','refresh-cw'))+'<div class="split"><section class="card">'+head('Imported shipments',badge(f.last?f.count+' imported':'Awaiting sync',f.last?'green':'amber'))+'<div class="pad"><small>'+(f.last?'Last sync '+date(f.last)+' · '+clock(f.last)+' · Latest 20 records':'No live feed connected yet. No example records are shown here.')+'</small></div>'+f.shipments.map(r=>'<div class="line wrap"><div class="grow"><b>'+esc(r.brand)+' · '+esc(r.reference)+'</b><small>'+esc(reasons[r.reason]||r.reason)+' · '+esc(langs[r.language]||r.language)+'</small></div>'+status(r)+'</div>').join('')+'</section><div class="stack"><section class="card pad stack"><h2>Verify an evaluation</h2><p>Enter your own conversation ID to see the event sequence and verified action. No customer text, contact information or credentials are shown.</p><form id="auditForm" class="stack"><label>Private conversation ID<input type="password" name="id" autocomplete="off" required></label><button class="primary">Inspect outcome</button></form><div id="auditResult" aria-live="polite"></div></section><section class="card pad stack"><h2>Test evidence</h2><p>300 pilot chats replayed locally with simulated TMS actions. Address scoring checks the street, landmark, PIN and city. The replay is a regression check on known templates.</p><a class="textlink" href="https://github.com/dixitkeshav/dellivery-ndr-rescue/blob/main/docs/VERIFICATION.md" target="_blank" rel="noopener">Read verification report ↗</a></section></div></div>'
 }
 
-let brandSettings=null,feedSnapshot=null
+let temporarySessions=false,brandSettings=null,feedSnapshot=null
 const pageMap={evidence:evidencePage,overview:()=>overview(),analytics:()=>overview(true),brands:brandPage,settings,demo:guide,shipments:queue,'agent-activity':activityPage}
 function theme(){document.documentElement.classList.toggle('light',prefs.theme==='Light')}
 function go(s){$('popup').close();if(location.hash==='#/'+s)render();else location.hash='/'+s}
@@ -493,13 +493,13 @@ async function render(){
  if(r&&!r.sample){cache[r.id]=await api('detail',{id:r.id});if(n!==epoch)return}
  html=!r?empty('No matching shipment'):view==='conversations'?inbox(r):detail(r,view==='agent-activity')
  }else html=pageMap[view]()
- $('page').innerHTML=html
+ $('page').innerHTML=(temporarySessions?'<p role="status" class="card pad">Temporary demo · Sessions reset on restart. Use fictional details only.</p>':'')+html
  preview()
  if($('feed'))$('feed').scrollTop=$('feed').scrollHeight
 }
 async function boot(){
  theme()
- health=await fetch('/health').then(r=>r.ok).catch(()=>false)
+ health=await fetch('/health').then(async r=>{temporarySessions=(await r.json()).temporary===true;return r.ok}).catch(()=>false)
  await render()
 }
 async function signIn(t){

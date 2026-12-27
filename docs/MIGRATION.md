@@ -1,6 +1,16 @@
-# Free database cutover
+# January 31 evaluation continuity
 
-The database provisioned December 23 is expected to expire around January 22. Confirm the actual expiry in Render. Do a dry run by January 10 and arrange a target with coverage through January 31 before January 15. The free service may sleep. The ten-minute first reminder reduces the risk of a missed first reminder, but neither a second timer nor continuous operation is guaranteed.
+Render confirmed the free PostgreSQL expiry at 07:38:43 UTC on January 22, 2027. The current database stays primary while reachable. There is no automatic migration. Neon receives no application records.
+
+Only the named public Render service with demo, sandbox feed and evaluator enabled is eligible. After expiry, if the original database fails its startup connection check or the binding is absent, the app starts with an encrypted in-memory SQLite store. A running worker probes database connectivity after expiry. Repeated failures make health checks fail so Render can restart the process. The public URL and evaluator paths do not change. The UI warns about temporary storage and /health reports temporary=true. Private outreach, feed sync, admin access and voice are disabled. A replacement database uses its own binding and is excluded from this switch.
+
+**Limits** — New demo and sandbox sessions work while the process is alive. History, reminders, suppression state and conversations from the suspended database are unavailable. Sleep, redeployment or restart can clear temporary sessions. No production traffic should use this mode. This is an availability strategy, not a guarantee of uptime or durable storage.
+
+**December 27 rehearsal** — Forced the expiry condition and simulated PostgreSQL connection failure locally with no access to production records. Checked temporary health, a fresh demo visitor, 12 operator routes, mobile chat and a calendar download. Using a new disposable sandbox tenant, all five evaluator operations and the confirmed reattempt after an address correction passed independent shipment readback. Unit tests cover private-mode exclusions and retention of a healthy primary.
+
+## Optional future database cutover
+
+No data transfer is authorized. Do a dry run by January 10 and arrange a target with coverage through January 31 before January 15. The free service may sleep. The ten-minute first reminder reduces the risk of a missed first reminder, but neither a second timer nor continuous operation is guaranteed.
 
 ## Operator runbook
 

@@ -1,4 +1,8 @@
 import json, os, time, threading, logging
+import continuity
+
+# Select storage before workspace imports the database module.
+temporary = __name__ == "__main__" and continuity.prepare(os.environ)
 import workspace
 import voice
 import neon_check
@@ -39,7 +43,7 @@ def application(e, start):
             ready = r.worker_check > 0 and time.monotonic() - r.worker_check < 180
             return send(
                 "200 OK" if ready else "503 Service Unavailable",
-                json.dumps(dict(ok=ready, worker=ready)).encode(),
+                json.dumps(dict(ok=ready, worker=ready, temporary=temporary)).encode(),
             )
         return (
             send("200 OK", html, "text/html; charset=utf-8")
@@ -80,6 +84,8 @@ def application(e, start):
 
 
 def run():
+    if temporary:
+        print("Temporary demo and evaluation sessions only", flush=True)
     r.bootstrap()
     threading.Thread(target=neon_check.startup, daemon=True).start()
     if os.getenv("EXOTEL_CONFIG"):

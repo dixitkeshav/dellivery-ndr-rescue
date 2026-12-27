@@ -1,4 +1,4 @@
-let brandSettings=null,feedSnapshot=null
+let temporarySessions=false,brandSettings=null,feedSnapshot=null
 const pageMap={evidence:evidencePage,overview:()=>overview(),analytics:()=>overview(true),brands:brandPage,settings,demo:guide,shipments:queue,'agent-activity':activityPage}
 function theme(){document.documentElement.classList.toggle('light',prefs.theme==='Light')}
 function go(s){$('popup').close();if(location.hash==='#/'+s)render();else location.hash='/'+s}
@@ -26,13 +26,13 @@ async function render(){
  if(r&&!r.sample){cache[r.id]=await api('detail',{id:r.id});if(n!==epoch)return}
  html=!r?empty('No matching shipment'):view==='conversations'?inbox(r):detail(r,view==='agent-activity')
  }else html=pageMap[view]()
- $('page').innerHTML=html
+ $('page').innerHTML=(temporarySessions?'<p role="status" class="card pad">Temporary demo · Sessions reset on restart. Use fictional details only.</p>':'')+html
  preview()
  if($('feed'))$('feed').scrollTop=$('feed').scrollHeight
 }
 async function boot(){
  theme()
- health=await fetch('/health').then(r=>r.ok).catch(()=>false)
+ health=await fetch('/health').then(async r=>{temporarySessions=(await r.json()).temporary===true;return r.ok}).catch(()=>false)
  await render()
 }
 async function signIn(t){

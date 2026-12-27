@@ -1,6 +1,6 @@
 # Dellivery NDR Rescue — Build & Verification Tracker
 
-**Status:** 72 of 74 have historical test evidence. P03 and P09 remain open.
+**Status:** 73 of 74 have test evidence. P09 remains open.
 
 **December 27 IST recovery check** — Fresh sandbox tenant creation and all five evaluator writes passed. Address correction was followed by one confirmed reattempt. See [verification](VERIFICATION.md).
 **Deadline:** Sunday, 27 December 2026, 11:59 PM IST.  
@@ -83,7 +83,7 @@
 ## P7 — Deployment, docs, submission (engineering: 15 points)
 - [x] P01 Deploy frontend/backend/database and scheduled worker; configure secrets server-side. — [Render health](https://dellivery-rescue-ops-jajj.onrender.com/health) returned ok and worker true, encrypted PostgreSQL roundtrip, sleeps when idle
 - [x] P02 Verify external evaluator can call production endpoints and sandbox TMS is reachable. — [Public API checks](VERIFICATION.md) via live.py with five sandbox readbacks
-- [ ] P03 Verify live link in incognito, responsiveness, test credentials and uptime strategy through 31 January.
+- [x] P03 Fresh Chrome, demo access, responsive views, health and evaluator checks passed. [Expiry rehearsal](MIGRATION.md) covers the January 31 evaluation window with temporary sessions.
 - [x] P04 `README.md`: architecture overview, local setup, env example, test logins, feature status and AI usage log. — README.md and ARCHITECTURE.md reviewed
 - [x] P05 `ARCHITECTURE.md`: diagram, data model, workflows, trade-offs and reliability design. — README.md and ARCHITECTURE.md reviewed
 - [x] P06 `docs/discovery.md` remains within 2 pages and aligns with implementation. — docs/discovery.md reviewed against brief, kickoff and replay
@@ -108,7 +108,7 @@
 | 2026-12-23 | 36 additional checks | 25 local tests, 300 simulated templates, public Chrome and sandbox tests | Codex | See VERIFICATION.md |
 
 ## Remaining gates
-- P03 passed fresh-browser and responsive checks. Render reports expiry January 22 at 07:38 UTC. The monitor retries startup pages and checks evaluator access, but does not extend storage. No records have been transferred to Neon.
+- P03 passed fresh-browser and responsive checks. Render reports expiry January 22 at 07:38 UTC. The tested fallback allows new public test sessions after expiry. Existing sessions and stored history will be unavailable if Render suspends the database. No records have been transferred to Neon.
 - P09 requires owner approval before irreversible competition submission.
 - B05 passed one consented Exotel call on an isolated synthetic shipment. Key 1 returned Confirming via the live callback. See docs/VERIFICATION.md and test_voice.py for opt-out and no-redial tests.
 - B06 export omits addresses, tracking numbers and phone numbers. Simulated appointments carry a demo label.

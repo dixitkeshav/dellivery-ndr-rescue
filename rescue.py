@@ -748,8 +748,17 @@ def poller():
 
 def worker():
     global worker_check
+    import continuity
+
     while True:
         try:
+            # Ensure a running instance detects a suspended database even with no queued jobs.
+            if (
+                storage.url
+                and time.time() >= continuity.EXPIRES
+                and ".neon.tech" not in storage.url
+            ):
+                storage.query("select 1")
             for (cid,) in storage.ready_jobs(int(time.time())):
                 guard = ws.keyed(cid)
                 if guard.acquire(False):
@@ -851,7 +860,7 @@ def route(path, b, auth, session=""):
     if path == base:
         k, a = b["tms_api_key"], b["awb"]
         if (
-            k in ("demo", env("TMS_KEY"))
+            k in ("demo", env("TMS_KEY"), env("SANDBOX_FEED_KEY"))
             or not re.fullmatch("[A-Za-z0-9_-]{1,64}", a)
             or not re.fullmatch("[!-~]{1,512}", k)
         ):
